@@ -7,6 +7,7 @@ import {
   ParentStringView,
   PredefinedParentView,
   RelationshipView,
+  SingleObjectView,
   PredefinedSingleObjectView,
   TemporalExtentView,
   TextareaView,
@@ -15,9 +16,11 @@ import {
   ContactView,
   PurposeOfCollectionView,
   SupplementalLinkView,
-  FundingView
+  SimpleLinkView,
+  FundingView,
+  ActivityTypeView
 } from '../views'
-import { MultipleDate, EnvironmentalDomain, PurposeOfCollection, Contact, Supplemental, Funding } from '../models'
+import { ActivityType, MultipleDate, EnvironmentalDomain, PurposeOfCollection, Contact, Supplemental, Funding } from '../models'
 import { BoundingBox, BoundingBoxView } from '../geometryMap'
 
 export default EditorView.extend({
@@ -42,18 +45,12 @@ export default EditorView.extend({
           label: 'Alternative name(s)'
         }),
 
-        new SelectView({
+        new SingleObjectView({
           model: this.model,
           modelAttribute: 'activityType',
+          ModelType: ActivityType,
           label: 'Type of activity',
-          options: [
-            { value: 'earthObservation', label: 'Earth observation', description: 'Research whose primary objective is the acquisition and use of remotely sensed observations from satellites, aircraft, drones, or similar platforms to study environmental processes and change' },
-            { value: 'environmentalMonitoring', label: 'Environmental monitoring scheme' },
-            { value: 'experimentalResearch', label: 'Experimental research' },
-            { value: 'instrumentedNetwork', label: 'Instrumented network' },
-            { value: 'modelling', label: 'Modelling' },
-            { value: 'periodicSurvey', label: 'Periodic survey' }
-          ]
+          ObjectInputView: ActivityTypeView
         }),
 
         new TextareaView({
@@ -155,7 +152,7 @@ export default EditorView.extend({
         new PredefinedParentView({
           model: this.model,
           ModelType: Contact,
-          modelAttribute: 'contacts',
+          modelAttribute: 'contactPoints',
           label: 'Contacts',
           ObjectInputView: ContactView,
           multiline: true,
@@ -319,8 +316,8 @@ export default EditorView.extend({
       ]
     },
     {
-      label: 'IDs and links',
-      title: 'IDs and links',
+      label: 'IDs and connections',
+      title: 'IDs and connections',
       views: [
 
         new ParentView({
@@ -342,10 +339,9 @@ export default EditorView.extend({
         new ParentView({
           model: this.model,
           modelAttribute: 'linksOther',
-          ModelType: Supplemental,
           multiline: true,
           label: 'Other links',
-          ObjectInputView: SupplementalLinkView
+          ObjectInputView: SimpleLinkView
         }),
 
         new ParentView({
@@ -355,6 +351,7 @@ export default EditorView.extend({
           ObjectInputView: RelationshipView,
           multiline: true,
           options: [
+            { value: 'http://purl.org/cerif/frapo/hasOutput', label: 'Has output' },
             { value: 'https://digital.ceh.ac.uk/ontology/doo/utilises', label: 'Uses (facility or network)' },
             { value: 'http://purl.org/dc/terms/hasPart', label: 'Has part' },
             { value: 'http://purl.org/dc/terms/relation', label: 'Related to' },

@@ -156,8 +156,8 @@ export default EditorView.extend({
       ]
     },
     {
-      label: 'IDs and links',
-      title: 'IDs and links',
+      label: 'IDs and connections',
+      title: 'IDs and connections',
       views: [
 
         new ParentView({

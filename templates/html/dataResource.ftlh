@@ -1,6 +1,7 @@
-<#import "blocks.ftlh" as blocks>
+
 <#import "skeleton.ftlh" as skeleton>
 <#import "../functions.ftlh" as func>
+<#import "blocks.ftlh" as blocks>
 
 <#assign
     catalogue = catalogues.retrieve(metadata.catalogue)

@@ -42,7 +42,8 @@ import static uk.ac.ceh.gateway.catalogue.CatalogueMediaTypes.RDF_TTL_VALUE;
 })
 public class ResearchActivity extends AbstractMetadataDocument implements WellKnownText {
     private List<String> alternateTitles;
-    private String activityType, objectives, operationalStatus;
+    private Keyword activityType;
+    private String objectives, operationalStatus;
     private BoundingBox boundingBox;
     @JsonAlias("pointsOfContact")
     private List<ResponsibleParty> contactPoints = new ArrayList<>();

@@ -1,3 +1,5 @@
+<#import "../adminToolbar.ftlh" as a>
+
 <#assign
   isDraft = metadata.state == 'draft'
   isEidcCatalogue = metadata.catalogue == "eidc"
@@ -7,7 +9,6 @@
   isRestrictedFieldsEditor = permission.userCanEditRestrictedFields(metadata.catalogue)
   isSimpleUpload = !isEidcCatalogue && permission.userCanUpload(id)
 >
-
 <#assign hasCitation = 0>
 <#if citation?? && citation?has_content>
   <#if citation.doi?? && citation.doi?matches("^10.5285/[\\w-]+$")>
@@ -15,38 +16,24 @@
   </#if>
 </#if>
 
-<#if resourceType?? && permission.userCanEdit(id)>
-  <div class="row d-print-none" id="adminPanel">
-    <div class="d-flex gap-2 justify-content-end flex-wrap adminToolbar" role="toolbar">
+<@a.displayAdminToolbar>
 
-      <@editButton />
-
-      <#if isRestrictedFieldsEditor && isNotLinkDocument>
-        <#if hasCitation = 0  && isEidcWithResourceType && metadata.catalogue == "eidc">
-          <@doiButton />
-        </#if>
-
-        <@cloneRecord />
-
-        <#if isSimpleUpload|| isEidcCustodian || isEidcWithResourceType>
-          <@moreButton />
-        </#if>
+    <#if isRestrictedFieldsEditor && isNotLinkDocument>
+      <#if hasCitation = 0  && isEidcWithResourceType && metadata.catalogue == "eidc">
+        <@doiButton />
       </#if>
 
-    </div>
-  </div>
-</#if>
+      <@cloneRecord />
+
+      <#if isSimpleUpload|| isEidcCustodian || isEidcWithResourceType>
+        <@moreButton />
+      </#if>
+    </#if>
+
+</@a.displayAdminToolbar>
+
 
 <#-- macros -->
-<#macro menuLink link  icon="" target="_self">
-  <li><a class="dropdown-item" href="${link}" target="${target}" rel="noopener noreferrer">
-    <#if icon?has_content>
-      <i class="fa-fw ${icon}"></i>
-    </#if>
-     <#nested>
-  </a></li>
-</#macro>
-
 <#macro cloneRecord>
   <#if permission.userCanEdit(id) && state == 'published'>
     <form action="/documents/${id}/clone"
@@ -79,26 +66,26 @@
       <ul class="dropdown-menu dropdown-menu-end">
 
         <#if totalIssues gte 1>
-          <@menuLink "#segment-metadataQuality">
+          <@a.menuLink "#segment-metadataQuality">
             <span class="badge rounded-pill bg-${metadataClass}">${totalIssues}</span>
             <span class="text-${metadataClass}">metadata issue<#if totalIssues gt 1>s</#if></span>
-          </@menuLink>
+          </@a.menuLink>
           <li class="dropdown-divider"></li>
          </#if>
 
-        <@menuLink "/documents/${id}/permission" "fa-solid fa-users">Permissions</@menuLink>
+        <@a.menuLink "/documents/${id}/permission" "fa-solid fa-users">Permissions</@a.menuLink>
 
         <#if metadata.state!="published" && errors gte 1 && catalogue.id=="eidc" >
           <li class="disabled dropdown-item" title="clear errors before publishing"><i class="fa-solid fa-ban fa-fw"></i> Publication status</li>
         <#else>
-          <@menuLink "/documents/${id}/publication" "fa-solid fa-eye">Publication status</@menuLink>
+          <@a.menuLink "/documents/${id}/publication" "fa-solid fa-eye">Publication status</@a.menuLink>
         </#if>
 
         <span class="catalogue-control">
-          <@menuLink "/documents/${id}/catalogue" "fa-solid fa-right-from-bracket">Move to a different catalogue</@menuLink>
+          <@a.menuLink "/documents/${id}/catalogue" "fa-solid fa-right-from-bracket">Move to a different catalogue</@a.menuLink>
         </span>
         <span class="catalogue-view-control">
-          <@menuLink "/documents/${id}/catalogue-view" "fa-solid fa-window-restore">Manage secondary catalogues</@menuLink>
+          <@a.menuLink "/documents/${id}/catalogue-view" "fa-solid fa-window-restore">Manage secondary catalogues</@a.menuLink>
         </span>
       </ul>
     </#if>
@@ -112,7 +99,7 @@
     </button>
     <ul class="dropdown-menu dropdown-menu-end">
       <#if isSimpleUpload || isEidcWithResourceType>
-        <@menuLink "/upload/${id}">Manage data</@menuLink>
+        <@a.menuLink "/upload/${id}">Manage data</@a.menuLink>
       </#if>
 
       <#if isEidcCatalogue>
@@ -124,11 +111,11 @@
 
       <#if isEidcCatalogue && (isDraft || isEidcCustodian)>
         <li class="dropdown-divider"></li>
-        <@menuLink link="https://jira.ceh.ac.uk/issues/?jql=cf%5B13250%5D%3D%22${id}%22" target="_blank"><i class="fa-brands fa-jira"></i> Jira issues</@menuLink>
+        <@a.menuLink link="https://jira.ceh.ac.uk/issues/?jql=cf%5B13250%5D%3D%22${id}%22" target="_blank"><i class="fa-brands fa-jira"></i> Jira issues</@a.menuLink>
       </#if>
 
       <#list orders as order>
-        <@menuLink link="${order.url}?test=true">Test order</@menuLink>
+        <@a.menuLink link="${order.url}?test=true">Test order</@a.menuLink>
       </#list>
     </ul>
   </div>

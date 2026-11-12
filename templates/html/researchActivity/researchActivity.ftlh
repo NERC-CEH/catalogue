@@ -1,44 +1,150 @@
 <#import "../skeleton.ftlh" as skeleton>
+<#import "../adminToolbar.ftlh" as a>
+<#import "../blocks.ftlh" as b>
+<#import "../../functions.ftlh" as func>
 <#import "../monitoring/monitoringBase.ftlh" as m>
 
-<@base>
-  <#assign CombinedGeometriesOutput>
-    <@researchActivityCombinedGeometries relCombinedGeometry />
-  </#assign>
+<@skeleton.master title=title catalogue=catalogues.retrieve(metadata.catalogue) footer=true>
+  <div id="metadata" class="metadata metadata-researchactivity ${metadata.state?lower_case} <#if operationalStatus??>status-${operationalStatus?lower_case}</#if>">
+    <#if !type??>
+    <#else>
+      <section class="section section-grey">
+        <div class="container">
+          <@a.displayAdminToolbar />
 
-  <#if CombinedGeometriesOutput?has_content>
-    <div class="displayFeatures">
-      <div class="featureMap">${CombinedGeometriesOutput}</div>
-      <div class="featureList">
+          <hgroup>
+            <#if title?? && title?has_content>
+              <h1 class="my-4">
+                <div class="fs-5">
+                  ${codes.lookup('activityType', activityType.value, 'value')!'Research activity'}
+                </div>
+                <div>
+                  <#if (metadata.state == 'draft' || metadata.state == 'pending') >
+                    <div class="fs-6 badge bg-danger">${codes.lookup('publication.state', metadata.state)?upper_case!''}</div>
+                  </#if>
+                  ${title}  
+                </div>
 
-        <@activeFacilities relUses  />
-        <@pendingFacilities relUses  />
-        <@inactiveFacilities relUses  />
-       
-      </div>
-    </div>
-  <#else>
-    <#if boundingBox?? && boundingBox?has_content>
-    <@m.keyValue "Bounding Box" >
-      <@m.map boundingBox.bounds />
-    </@m.keyValue>
+                <@m.alternativeTitles />
+              </h1>
+            </#if>
+          </hgroup>
+
+          <#if description?? && description?has_content>
+            <div class="description">
+              <div class="clearfix description-text">
+                <@displayBrowseGraphic />
+                <@b.linebreaksAndLinks description/>
+              </div>
+            </div>
+          </#if>
+
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <#assign CombinedGeometriesOutput>
+            <@researchActivityCombinedGeometries relCombinedGeometry />
+          </#assign>
+
+          <#if CombinedGeometriesOutput?has_content>
+            <div class="displayFeatures">
+              <div class="featureMap">${CombinedGeometriesOutput}</div>
+              <div class="featureList">
+
+                <@activeFacilities relUses  />
+                <@pendingFacilities relUses  />
+                <@inactiveFacilities relUses  />
+              
+              </div>
+            </div>
+          <#else>
+            <#if boundingBox?? && boundingBox?has_content>
+            <@m.keyValue "Bounding Box" >
+              <@m.map boundingBox.bounds />
+            </@m.keyValue>
+            </#if>
+          </#if>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          
+          <@m.identifiers />
+
+          <@displayOperatingPeriod />
+
+          <#if environmentalDomain??>
+            <@m.keyValue "Environmental domain" "">
+              <#list environmentalDomain as ed>
+                ${ed.value}<#sep>,
+              </#list>
+            </@m.keyValue>   
+          </#if>
+
+          <#if purposeOfCollection??>
+            <@m.keyValue "Purpose of collection" "">
+              <#list purposeOfCollection as p>
+                ${p.value}<#sep>,
+              </#list>
+            </@m.keyValue>   
+          </#if>
+
+          <#if objectives??>
+            <@m.keyValue "Objectives" "">
+              ${objectives}
+            </@m.keyValue>   
+          </#if>
+
+          <@displayContact contactPoints "Contact" />
+
+          <@displayContact contributors "Contributor" />
+          
+          <@displayFunding />
+          
+          <@displayOutputs />
+    
+          <#if linksData?has_content>
+            <@m.displayLinks linksData "Links to data"/>
+          </#if>
+
+          <#if linksOther?has_content>
+            <@m.displayLinks linksOther "Other links"/>
+          </#if>
+
+          <div class="relationships">
+            <#if !CombinedGeometriesOutput?has_content><@m.relationships relUses "Uses" /></#if>
+
+            <@m.relationships  relSupersedes "Supersedes" />
+            <@m.inverseRelationships  relSupersededBy "Superseded by"/>
+
+            <@m.relationships relActivities "Activities set up for this programme" />
+
+            <@m.inverseRelationships relParentResearchActivity "Parent research activities" />
+            <@m.relationships relChildResearchActivity "Child research activities" />
+
+            <@m.symmetricRelationships relRelated "Related" />
+          </div>
+
+          <#if permission.userCanEditRestrictedFields(metadata.catalogue)>
+            <#include "../dataResource/_metadataqualityReport.ftlh">
+          </#if>
+
+        </div>
+      </section>
+
     </#if>
-  </#if>
-
-  <div class="relationships">
-    <#if !CombinedGeometriesOutput?has_content><@m.relationships relUses "Uses" /></#if>
-
-    <@m.relationships  relSupersedes "Supersedes" />
-    <@m.inverseRelationships  relSupersededBy "Superseded by"/>
-
-    <@m.relationships relActivities "Activities set up for this programme" />
-
-    <@m.inverseRelationships relParentResearchActivity "Parent research activities" />
-    <@m.relationships relChildResearchActivity "Child research activities" />
-
-    <@m.symmetricRelationships relRelated "Related" />
   </div>
-</@base>
+</@skeleton.master>
+
+<#macro researchActivityCombinedGeometries relation>
+  <#local combinedGeometry=relation />
+  <#if combinedGeometry?has_content>
+    <@m.map combinedGeometry />
+  </#if>
+</#macro>
 
 <#macro activeFacilities data>
   <#local myData= data?filter(d -> d.availability != "Pending" )?filter(d -> d.availability != "Inactive" ) />
@@ -73,139 +179,126 @@
   </#if>
 </#macro>
 
-<#macro researchActivityCombinedGeometries relation>
-  <#local combinedGeometry=relation />
-  <#if combinedGeometry?has_content>
-    <@m.map combinedGeometry />
+<#macro displayBrowseGraphic>
+  <#local images = []>
+
+  <#if linksOther?? && linksOther?has_content>
+    <#list linksOther?filter(l -> l.function=='browseGraphic')?filter(l -> l.url?lower_case?matches('.*\\.(png|jpg|jpeg)$')) as item>
+      <#local images = images + [item]>
+    </#list>
+  </#if>
+
+  <#if images?has_content>
+    <img class="browseGraphic" src="${images?first.url!''}" alt="${images?first.name!'logo'}"/>
   </#if>
 </#macro>
 
-<#macro base>
-  <@skeleton.master title=title catalogue=catalogues.retrieve(metadata.catalogue) footer=true>
-    <div id="metadata" class="metadata metadata-researchactivity ${metadata.state?lower_case} <#if operationalStatus??>status-${operationalStatus?lower_case}</#if>">
-    <#if !type??>
-    <#else>
-      <section class="section">
-        <div class="container">
-          <@m.admin />
+<#macro displayContact contact title="">
+  <#if contact?? & contact?has_content>
+    <h2>${title}<#if contact?size gt 1>s</#if></h2>
 
-          <hgroup>
-            <#if title?? && title?has_content>
-              <h1 class="my-4">
-                <div class="fs-5">
-                  <#if (metadata.state == 'draft' || metadata.state == 'pending') >
-                    <b class="text-danger">${codes.lookup('publication.state', metadata.state)?upper_case!''}</b>
-                  </#if>
-                  <span class="text-body-tertiary">
-                      ${codes.lookup('metadata.activityType', activityType)!'Research activity'}
-                  </span>
-                </div>
-                <div>
-                  ${title}  
-                </div>
-
-                <@m.alternativeTitles />
-              </h1>
+    <div class="contacts">
+      <#list contact as c >
+        <div class="contact mb-4">
+        
+            <#if c.fullName?has_content>
+              <div>
+                ${c.fullName}
+                <#if c.nameIdentifier?has_content>
+                  <a href="${c.nameIdentifier}" target="_blank" rel="noopener noreferrer">
+                    <i class="fa-brands fa-orcid fa-lg" aria-label="ORCiD" role="img"></i>
+                  </a>
+                </#if>
+              </div>
             </#if>
-          </hgroup>
 
-          <@m.identifiers />
+            <#if c.organisationName?has_content>
+              <div>
+                ${c.organisationName}
+                <#if c.organisationIdentifier?has_content><@displayRor c.organisationIdentifier /></#if>
+              </div>
+            </#if>
 
-          <#if description?? && description?has_content>
-            <@m.keyValue "Description" "">
-              <@b.linebreaksAndLinks description />
-            </@m.keyValue>
-          </#if>
-
+            <#if c.email?has_content>
+              <div><a href="mailto:${c.email}">${c.email}</a></div>
+            </#if>
         </div>
-      </section>
-      <section class="section">
-        <div class="container">
-          <#nested>
+      </#list>
+    </div>
+  </#if>
+</#macro>
 
-          <#if environmentalDomain??>
-           <@m.keyValue "Environmental domain" ""><@m.displayKeywords environmentalDomain ", "/></@m.keyValue>
-          </#if>
+<#macro displayFunding>
+  <#if funders?has_content>
+    <div class="funding">
+      <h2>Funding</h2>
+      <#list funders as fund>
+        <div class="funder mb-4">
+          
+          ${fund.organisationName} 
+          <#if fund.organisationIdentifier?has_content><@displayRor fund.organisationIdentifier /></#if>
+            
+          <div class="awards">
+            <#list fund.awards as award>
+              <#-- The property is awardURI, not awardUri: a mismatched name here is
+                    silently missing rather than an error, so the award disappears. -->
+              <#local awardLabel = "">
+              <#if award.awardTitle?has_content>
+                <#local awardLabel = award.awardTitle>
+                <#if award.awardNumber?has_content>
+                  <#local awardLabel = awardLabel + ' (' + award.awardNumber + ')'>
+                </#if>
+              <#elseif award.awardNumber?has_content>
+                <#local awardLabel = award.awardNumber>
+              <#else>
+                <#local awardLabel = award.awardURI>
+              </#if>
 
-          <#if purposeOfCollection??>
-             <@m.keyValue "Purpose of collection" ""><@m.displayKeywords purposeOfCollection/></@m.keyValue>
-          </#if>
-
-
-          <#if objectives?? && objectives?has_content>
-             <@m.keyValue "Objectives" ""><@b.linebreaksAndLinks objectives /></@m.keyValue>
-          </#if>
-
-          <#if operatingPeriod?has_content>
-            <@m.keyValue "Operating period" "">
-              <#list operatingPeriod>
-                <#items as op>
-                  <@displayPeriod op /><#sep><br></#sep>
-                </#items>
-               </#list>
-            </@m.keyValue>
-          </#if>
-
-          <#if contacts?has_content || partners?has_content>
-            <div class="contacts">
-              <h2>Contacts</h2>
-              <#if contacts?has_content>
-                <div class="contacts-main">
-                  <#list contacts>
-                    <#items as contact>
-                      <@m.contactDetails contact/>
-                    </#items>
-                  </#list>
+              <#if awardLabel?has_content>
+                <div class="award mb-1">
+                  <#if award.awardURI?has_content>
+                      <div>
+                        <a href="${award.awardURI}" target="_blank" rel="noopener noreferrer">${awardLabel}</a>
+                      </div>
+                  <#else>
+                      <div>${awardLabel}</div>
+                  </#if>
                 </div>
               </#if>
-
-              <#if partners?has_content>
-                <#list partners>
-                  <#items as contact>
-                    <@m.contactDetails contact/>
-                  </#items>
-                </#list>
-              </#if>
-            </div>
-          </#if>
-
-          <#if linksData?has_content>
-            <@m.displayLinks linksData "Links to data"/>
-          </#if>
-
-          <#if linksOther?has_content>
-            <@m.displayLinks linksOther "Other links"/>
-          </#if>
-
-          <#if (additionalInfo?? && additionalInfo?has_content) || (keywordsParameters?? && keywordsParameters?has_content) || (keywords?? && keywords?has_content)>
-            <div class="pb-5">
-              <h2>Additional information</h2>
-
-              <#if additionalInfo?? && additionalInfo?has_content>
-                <#list additionalInfo as theInfo>
-                  <@m.keyValue theInfo.key?cap_first "">${theInfo.value}</@m.keyValue>
-                </#list>
-              </#if>
-
-              <#if keywordsParameters?? && keywordsParameters?has_content>
-                <@m.keyValue "Parameters measured" ""><@m.displayKeywords keywordsParameters ","/></@m.keyValue>
-              </#if>
-
-              <#if keywords?? && keywords?has_content>
-                <@m.keyValue "Keywords" ""><@m.displayKeywords keywords ","/></@m.keyValue>
-              </#if>
-            </div>
-          </#if>
-
-          <#if permission.userCanEditRestrictedFields(metadata.catalogue)>
-            <#include "../dataResource/_metadataqualityReport.ftlh">
-          </#if>
+            </#list>
+          </div>
 
         </div>
-      </section>
-
-    </#if>
+      </#list>
     </div>
+  </#if>
+</#macro>
 
-  </@skeleton.master>
+<#macro displayOutputs>
+  <#if relHasOutput?has_content>
+      <h2>Outputs</h2>
+      <div class="ukcehcards">
+        <#list relHasOutput as item>
+          <@card.card item.href item.publicationStatus item.availability item.associationType item.title/>
+        </#list>
+      </div>
+  </#if>
+</#macro>
+
+<#macro displayOperatingPeriod>
+  <#if operatingPeriod?has_content>
+    <@m.keyValue "Operating period" "">
+      <#list operatingPeriod>
+        <#items as op>
+          <@m.displayPeriod op /><#sep><br></#sep>
+        </#items>
+      </#list>
+    </@m.keyValue>
+  </#if>
+</#macro>
+
+<#macro displayRor ror>
+  <a href="${ror}" target="_blank" rel="noopener noreferrer">
+    <img src="/static/img/ror_16x16.png" alt="RoR icon" title="Research Organisation Identifier">
+  </a>
 </#macro>

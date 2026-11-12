@@ -1,4 +1,5 @@
 <#import "../skeleton.ftlh" as skeleton>
+<#import "../adminToolbar.ftlh" as a>
 
 <#assign
   rel_partOf = jena.relationships(uri, "http://purl.org/dc/terms/isPartOf")
@@ -10,7 +11,7 @@
 <@skeleton.master title=title catalogue=catalogues.retrieve(metadata.catalogue)>
 
   <div class="codeDocument">
-    <#include "_admin.ftlh">
+    <@a.displayAdminToolbar />
 
     <div class="section section-grey">
       <div class="container">
