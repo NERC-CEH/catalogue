@@ -13,6 +13,7 @@
   so the two can never disagree about which node a contact is.
 -->
 <#macro contactList contacts prefix="c">
+  <#local contacts = describable(contacts)>
   <#if contacts?has_content>
     <#list contacts as contact>
       ${contactUri.identify(contact, id, prefix, contact?index)}<#sep>,</#sep><#t>
@@ -41,24 +42,60 @@
 <#assign scoroContributorRoles = ["data-creator", "data-curator", "collaborator", "researcher",
   "technician", "project-leader", "workpackage-leader"]>
 
+<#--
+  The INSPIRE ResponsiblePartyRole code list: the only vocabulary with a
+  confirmed equivalent for rights holders, custodians, distributors and the
+  owner/resourceProvider/originator contacts. Defined once here.
+-->
+<#assign roleBase = "http://inspire.ec.europa.eu/metadata-codelist/ResponsiblePartyRole/">
+<#assign inspireOtherContactRoles = ["owner", "resourceProvider", "originator"]>
+
+<#--
+  Only contacts that can be described: contactDetail types a node from the
+  person's or organisation's name, and a present-but-blank entry (nullToEmpty
+  turns a stored {} into one) has neither. contactList and contactDetail both
+  apply this to every list themselves, so their indexes — and so the nodes
+  ContactUri gives the record-scoped fallback — always agree, and call sites
+  need no filter of their own.
+-->
+<#function describable contacts>
+  <#return (contacts![])?filter(c -> c.fullName?trim?has_content || c.organisationName?trim?has_content)>
+</#function>
+
+<#function inspireRole name>
+  <#return "<" + roleBase + name + ">">
+</#function>
+
 <#function doiRoleUri contact>
   <#local scoroRole = contact.contributorRole?replace("([a-z])([A-Z])", "$1-$2", "r")?lower_case>
   <#if scoroContributorRoles?seq_contains(scoroRole)><#return "scoro:" + scoroRole></#if>
   <#if contact.role == "author"><#return "pro:author"></#if>
   <#if contact.role == "principalInvestigator"><#return "scoro:principal-investigator"></#if>
+  <#if inspireOtherContactRoles?seq_contains(contact.role)><#return inspireRole(contact.role)></#if>
   <#return "">
 </#function>
 
-<#macro contactDetail contacts prefix="c">
+<#--
+  role, when given, is the full role IRI (in <…> form) held by every contact in
+  the list, used instead of doiRoleUri(contact): rights holders, custodians and
+  distributors are distinguished by which list they are in, not by a field.
+-->
+<#macro contactDetail contacts prefix="c" role="">
+  <#local contacts = describable(contacts)>
   <#if contacts?has_content>
     <#list contacts as contact>
 
       <#local contactIdentifier = contactUri.identify(contact, id, prefix, contact?index)>
 
-      <#if contact.fullName?has_content>
+      <#--
+        Assigned on every iteration: FreeMarker keeps a #local set inside #list
+        across iterations, so a branch that did not assign would silently
+        inherit the previous contact's type and name.
+      -->
+      <#if contact.fullName?trim?has_content>
         <#local contactType="foaf:Person">
         <#local contactName=contact.fullName>
-      <#elseif contact.organisationName?has_content >
+      <#else>
         <#local contactType="foaf:Organization">
         <#local contactName=contact.organisationName>
       </#if>
@@ -150,7 +187,7 @@ ${memberOrg} a foaf:Organization ;
         so the statement can be pointed at — which is exactly what a blank node
         prevents.
       -->
-      <#local doiRole = doiRoleUri(contact)>
+      <#local doiRole = role?has_content?then(role, doiRoleUri(contact))>
       <#if doiRole?has_content>
         <#local roleNode = contactUri.identifyRole(contactIdentifier, doiRole, id)>
         ${contactIdentifier} pro:holdsRoleInTime ${roleNode} .
@@ -377,6 +414,42 @@ ${formatUris.identify(format)} a dcterms:IMT ;
   </#if>
 </#macro>
 
+<#--
+  The normalised URLs of the supplemental entries whose function is one of the given
+  names, without repeats. The discriminator is function: type is rarely stored.
+  An entry with no URL, or one that does not normalise to a valid IRI, is skipped.
+-->
+<#function supplementalUris functions>
+  <#local uris = []>
+  <#list (supplemental![]) as entry>
+    <#if functions?seq_contains(entry.function!"")>
+      <#local entryUri = uriNormaliser.normalise(entry.url!"")>
+      <#if entryUri?has_content && !uris?seq_contains(entryUri)>
+        <#local uris = uris + [entryUri]>
+      </#if>
+    </#if>
+  </#list>
+  <#return uris>
+</#function>
+
+<#--
+  Type only: like incomingCitationDetail, a citing work is described on its own IRI,
+  and where the same URL is also an incoming citation both write the one type statement.
+-->
+<#macro supplementalDetail>
+  <#list supplementalUris(["relatedArticle", "isReferencedBy"]) as articleUri>
+    <${articleUri}> a <http://purl.org/spar/fabio/Expression> .
+  </#list>
+</#macro>
+
+<#-- The GeoSPARQL geometry node for each bounding box, matching the dcat:bbox WKT -->
+<#macro geometryDetail>
+  <#list boundingBoxes as extent>
+    :${id}_geom${extent?index} a geo:Geometry ;
+      geo:asWKT "${ttl.escape(extent.wkt)}"^^geo:wktLiteral .
+  </#list>
+</#macro>
+
 <#macro temporal>
   <#list temporalExtents as extent>
     <#if extent.begin?has_content || extent.end?has_content>
@@ -394,6 +467,21 @@ ${formatUris.identify(format)} a dcterms:IMT ;
 </#macro>
 
 <#--
+  The label of a rights node minted from free text (licence, access rights,
+  copyright notice). Unlike a record's own description, such a node is shared:
+  LicenceUri keys it on the text with whitespace runs folded, so every record
+  whose wording differs only in line breaks points at the same node. Escaping
+  the breaks would hang a further label variant on it for each record's
+  layout, so they are flattened exactly as they have always been published
+  (CR and LF each a space), leaving these labels unchanged. This is a
+  deliberate normalisation of the value, not escaping: ttl.escape keeps line
+  breaks everywhere else (dri-one #359).
+-->
+<#function sharedRightsLabel text>
+  <#return text?replace("\r", " ")?replace("\n", " ")>
+</#function>
+
+<#--
   A licence or access-rights statement with only free text (no URI) is
   identified by a node minted from that text (dri-one #327), so the same
   wording is one node wherever it recurs and can be filtered/compared
@@ -406,7 +494,7 @@ ${formatUris.identify(format)} a dcterms:IMT ;
     <#list licences as licence>
       <#if !(uriNormaliser.normalise(licence.uri!"")?has_content) && licence.value?has_content>
 ${licenceUris.mintLicence(licence.value)} a dcterms:LicenseDocument ;
-  rdfs:label <@displayLiteral licence.value?replace("\n", " ") /> .
+  rdfs:label <@displayLiteral sharedRightsLabel(licence.value) /> .
       </#if>
     </#list>
   </#if>
@@ -414,19 +502,19 @@ ${licenceUris.mintLicence(licence.value)} a dcterms:LicenseDocument ;
     && !(uriNormaliser.normalise(accessLimitation.uri!"")?has_content)
     && accessLimitation.value?has_content>
 ${licenceUris.mintAccessRights(accessLimitation.value)} a dcterms:RightsStatement ;
-  rdfs:label <@displayLiteral accessLimitation.value /> .
+  rdfs:label <@displayLiteral sharedRightsLabel(accessLimitation.value) /> .
   </#if>
   <#--
     The copyright notice each dcterms:rights in turtle/_rights.ftl points at.
     Filtered identically there and here, so neither can describe a node the
-    other did not reference. The substitutions are cosmetic — Turtle has no
-    escape for a literal newline, and © survives the round trip unreliably —
-    and are applied only to the emitted literal: mintCopyright keys on the
-    stored text, so how a notice is rendered cannot change which node it is.
+    other did not reference. The substitutions (© survives the round trip
+    unreliably; line breaks, see sharedRightsLabel) are applied only to the
+    emitted literal: mintCopyright keys on the stored text, so how a notice is
+    rendered cannot change which node it is.
   -->
   <#list (copyrights![])?filter(c -> c.value?has_content) as copyright>
 ${licenceUris.mintCopyright(copyright.value)} a dcterms:RightsStatement ;
-  odrs:copyrightNotice <@displayLiteral copyright.value?replace("©","copyright")?replace("\n", " ") /> .
+  odrs:copyrightNotice <@displayLiteral sharedRightsLabel(copyright.value?replace("©","copyright")) /> .
   </#list>
 </#macro>
 

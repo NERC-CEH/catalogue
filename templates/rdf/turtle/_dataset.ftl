@@ -1,10 +1,6 @@
 a dcat:Dataset;
 dcterms:type dcmitype:Dataset ;
 
-<#if datasetReferenceDate?? && datasetReferenceDate.publicationDate?has_content>
-  dcterms:available "${datasetReferenceDate.publicationDate}"^^xsd:date ;
-</#if>
-
 <#assign citationLandingPage = "">
 <#if datacitable?string=="true" && citation?has_content>
   <#assign citationLandingPage = uriNormaliser.normalise(citation.url!"")>
@@ -44,7 +40,15 @@ dcat:distribution [
 ];
 </#list>
 
+<#--WMS distributions: one per WMS link, each naming the DataService node (_body.ftl) that serves it-->
+<#list wmsUris as wmsUri>
+dcat:distribution [
+    dcat:accessURL <${wmsUri}> ;
+    dcat:accessService :${id}_wms${wmsUri?index}
+] ;
+</#list>
+
 <#--Authors-->
-<#if authors?has_content>
+<#if describable(authors)?has_content>
   dcterms:creator <@contactList authors "a" /> ;
 </#if>

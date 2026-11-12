@@ -4,6 +4,8 @@ import freemarker.template.Configuration;
 import lombok.SneakyThrows;
 import lombok.extern.slf4j.Slf4j;
 import lombok.val;
+import org.apache.jena.datatypes.xsd.XSDDatatype;
+import org.apache.jena.rdf.model.Literal;
 import org.apache.jena.rdf.model.Model;
 import org.apache.jena.rdf.model.ModelFactory;
 import org.apache.jena.rdf.model.RDFNode;
@@ -22,9 +24,16 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ui.freemarker.FreeMarkerTemplateUtils;
 import uk.ac.ceh.gateway.catalogue.gemini.AccessLimitation;
+import uk.ac.ceh.gateway.catalogue.gemini.DatasetReferenceDate;
 import uk.ac.ceh.gateway.catalogue.gemini.DistributionInfo;
 import uk.ac.ceh.gateway.catalogue.gemini.Funding;
+import uk.ac.ceh.gateway.catalogue.gemini.InspireTheme;
 import uk.ac.ceh.gateway.catalogue.gemini.Keyword;
+import uk.ac.ceh.gateway.catalogue.gemini.ResourceMaintenance;
+import uk.ac.ceh.gateway.catalogue.gemini.SpatialReferenceSystem;
+import uk.ac.ceh.gateway.catalogue.gemini.SpatialResolution;
+import uk.ac.ceh.gateway.catalogue.geometry.BoundingBox;
+import uk.ac.ceh.gateway.catalogue.geometry.Geometry;
 import uk.ac.ceh.gateway.catalogue.gemini.GeminiDocument;
 import uk.ac.ceh.gateway.catalogue.gemini.OnlineResource;
 import uk.ac.ceh.gateway.catalogue.gemini.ResourceConstraint;
@@ -40,24 +49,30 @@ import uk.ac.ceh.gateway.catalogue.monitoring.MonitoringNetwork;
 import uk.ac.ceh.gateway.catalogue.researchActivity.ResearchActivity;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.JenaLookupService;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.ContactUri;
+import uk.ac.ceh.gateway.catalogue.templateHelpers.CrsUri;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.FundingUri;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.FormatUri;
+import uk.ac.ceh.gateway.catalogue.templateHelpers.FrequencyUri;
+import uk.ac.ceh.gateway.catalogue.templateHelpers.Resolutions;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.LicenceUri;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.UriNormaliser;
 
 import java.io.File;
 import java.io.StringReader;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Optional;
 
 import static org.apache.jena.rdf.model.ResourceFactory.*;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.matchesRegex;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.BDDMockito.given;
-import java.util.Optional;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verifyNoInteractions;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.KeywordUri;
@@ -85,7 +100,10 @@ public class RdfTurtleTest {
         configuration.setSharedVariable("fundingUri", new FundingUri(uriNormaliser));
         configuration.setSharedVariable("licenceUris", new LicenceUri());
         configuration.setSharedVariable("formatUris", new FormatUri());
+        configuration.setSharedVariable("frequencyUris", new FrequencyUri());
+        configuration.setSharedVariable("crsUris", new CrsUri());
         configuration.setSharedVariable("keywordUri", new KeywordUri(uriNormaliser, keywordVocabulary));
+        configuration.setSharedVariable("resolutions", new Resolutions(new CrsUri()));
 
         model = ModelFactory.createDefaultModel();
     }
@@ -107,6 +125,25 @@ public class RdfTurtleTest {
     @Nested
     @DisplayName("Monitoring things")
     class Monitoring {
+
+        @Test
+        void facilityHasACatalogueRecordNode() {
+            val facility = new MonitoringFacility()
+                .setId("9372")
+                .setUri("https://example.com/id/9372")
+                .setTitle("Kelp bed");
+            facility.setMetadataDate(LocalDateTime.of(2024, 5, 6, 7, 8, 9));
+
+            template("rdf/monitoring/facility.ftl", facility);
+
+            val record = createResource("https://example.com/id/9372_record");
+            assertTrue(model.contains(record, createProperty("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
+                createResource("http://www.w3.org/ns/dcat#CatalogRecord")));
+            assertTrue(model.contains(record, createProperty("http://xmlns.com/foaf/0.1/primaryTopic"),
+                createResource("https://example.com/id/9372")));
+            assertTrue(model.contains(record, createProperty("http://purl.org/dc/terms/modified"),
+                createTypedLiteral("2024-05-06T07:08:09", XSDDatatype.XSDdateTime)));
+        }
 
         @Test
         void loadActivity() {
@@ -1035,8 +1072,14 @@ public class RdfTurtleTest {
                 ));
             }
 
+            private String organisationNode(String name) {
+                return new ContactUri(new UriNormaliser())
+                    .identifyOrganisation(ResponsibleParty.builder().organisationName(name).build())
+                    .substring(1);
+            }
+
             @Test
-            @DisplayName("an organisation without a ROR stays on its record-scoped node")
+            @DisplayName("an organisation without a ROR is the node minted from its name, shared across records")
             void organisationWithoutRor() {
                 val document = dataset("orgtest");
                 document.setContactPoints(List.of(
@@ -1048,7 +1091,17 @@ public class RdfTurtleTest {
                 assertTrue(model.contains(
                     createResource("https://example.com/id/orgtest"),
                     createProperty(CONTACT_POINT),
-                    createResource("https://example.com/id/orgtest_c0")
+                    createResource("https://example.com/id/" + organisationNode("Butterfly Conservation"))
+                ));
+                assertTrue(model.contains(
+                    createResource("https://example.com/id/" + organisationNode("Butterfly Conservation")),
+                    createProperty("http://xmlns.com/foaf/0.1/name"),
+                    "Butterfly Conservation"
+                ));
+                assertFalse(model.contains(
+                    null,
+                    createProperty("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
+                    createResource("http://xmlns.com/foaf/0.1/Person")
                 ));
             }
         }
@@ -1421,6 +1474,167 @@ public class RdfTurtleTest {
                     createResource("http://purl.org/spar/pro/author")
                 ));
                 assertTrue(model.contains(roleInTime, createProperty(RELATES_TO_ENTITY), record));
+            }
+
+            private static final String ROLE_BASE = "http://inspire.ec.europa.eu/metadata-codelist/ResponsiblePartyRole/";
+            private static final String RIGHTS_HOLDER = "http://purl.org/dc/terms/rightsHolder";
+            private static final String FOAF_NAME = "http://xmlns.com/foaf/0.1/name";
+            private static final String ROR = "https://ror.org/02wn5qz54";
+
+            private ResponsibleParty rorOrganisation(String name) {
+                return ResponsibleParty.builder()
+                    .organisationName(name)
+                    .organisationIdentifier(ROR)
+                    .build();
+            }
+
+            private boolean hasRole(Resource record, String role) {
+                return model.listSubjectsWithProperty(createProperty(RELATES_TO_ENTITY), record).toList().stream()
+                    .anyMatch(node -> model.contains(node, createProperty(WITH_ROLE), createResource(ROLE_BASE + role)));
+            }
+
+            private boolean contactHasRole(Resource record, String givenName, String role) {
+                return model.listSubjectsWithProperty(createProperty("http://xmlns.com/foaf/0.1/givenName"), givenName).toList().stream()
+                    .anyMatch(person -> model.listObjectsOfProperty(person, createProperty(HOLDS_ROLE_IN_TIME)).toList().stream()
+                        .anyMatch(r -> model.contains(r.asResource(), createProperty(WITH_ROLE), createResource(ROLE_BASE + role))
+                            && model.contains(r.asResource(), createProperty(RELATES_TO_ENTITY), record)));
+            }
+
+            @Test
+            @DisplayName("a rights holder is dcterms:rightsHolder, holds the INSPIRE owner role, and its ROR gains no record text")
+            void rightsHolderHasOwnerRoleAndRightsHolder() {
+                val document = dataset("rolerh");
+                document.setRightsHolders(List.of(rorOrganisation("Some Org")));
+
+                template("rdf/ttl.ftl", document);
+
+                val record = createResource("https://example.com/id/rolerh");
+                val ror = createResource(ROR);
+                assertTrue(model.contains(record, createProperty(RIGHTS_HOLDER), ror));
+                val roleInTime = roleOf(ror);
+                assertTrue(model.contains(roleInTime, createProperty(WITH_ROLE), createResource(ROLE_BASE + "owner")));
+                assertTrue(model.contains(roleInTime, createProperty(RELATES_TO_ENTITY), record));
+                assertFalse(model.contains(ror, createProperty(FOAF_NAME)));
+            }
+
+            @Test
+            @DisplayName("a custodian and a distributor hold their INSPIRE roles and are not rights holders")
+            void custodianAndDistributorHaveRoles() {
+                val document = dataset("rolecd");
+                document.setCustodians(List.of(rorOrganisation("Custodian Org")));
+                document.setDistributorContacts(List.of(ResponsibleParty.builder()
+                    .organisationName("Distributor Org")
+                    .organisationIdentifier("https://ror.org/00pggkr55")
+                    .build()));
+
+                template("rdf/ttl.ftl", document);
+
+                val record = createResource("https://example.com/id/rolecd");
+                assertTrue(hasRole(record, "custodian"));
+                assertTrue(hasRole(record, "distributor"));
+                assertFalse(model.contains(null, createProperty(RIGHTS_HOLDER)));
+                assertFalse(model.contains(createResource(ROR), createProperty(FOAF_NAME)));
+                assertFalse(model.contains(createResource("https://ror.org/00pggkr55"), createProperty(FOAF_NAME)));
+            }
+
+            @Test
+            @DisplayName("a rights holder with an ORCID is the ORCID node, without a foaf:name")
+            void rightsHolderWithOrcid() {
+                val document = dataset("rolerhorcid");
+                document.setRightsHolders(List.of(ResponsibleParty.builder()
+                    .familyName("Wood")
+                    .givenName("Claire")
+                    .nameIdentifier("https://orcid.org/0000-0002-1825-0097")
+                    .build()));
+
+                template("rdf/ttl.ftl", document);
+
+                val record = createResource("https://example.com/id/rolerhorcid");
+                val orcid = createResource("https://orcid.org/0000-0002-1825-0097");
+                assertTrue(model.contains(record, createProperty(RIGHTS_HOLDER), orcid));
+                assertTrue(hasRole(record, "owner"));
+                assertFalse(model.contains(orcid, createProperty(FOAF_NAME)));
+            }
+
+            @Test
+            @DisplayName("a rights holder and an author at the same index are distinct nodes, each on its own identity rule")
+            void mintedRightsHolderDoesNotCollide() {
+                val document = dataset("rolecollide");
+                document.setRightsHolders(List.of(ResponsibleParty.builder().organisationName("Holder Org").build()));
+                document.setAuthors(List.of(ResponsibleParty.builder()
+                    .familyName("Smith").givenName("John").role("author").build()));
+
+                template("rdf/ttl.ftl", document);
+
+                val record = createResource("https://example.com/id/rolecollide");
+                val holder = model.listObjectsOfProperty(record, createProperty(RIGHTS_HOLDER)).next();
+                val author = model.listObjectsOfProperty(record, createProperty(CREATOR)).next();
+                // An organisation with no ROR is keyed on its own name, not on the record (#334).
+                val contactUri = new ContactUri(new UriNormaliser());
+                val ns = "https://example.com/id/";
+                assertThat(holder.asResource().getURI(), equalTo(contactUri.identifyOrganisation(
+                    ResponsibleParty.builder().organisationName("Holder Org").build()).replace(":", ns)));
+                assertThat(author.asResource().getURI(), equalTo(contactUri.identify(
+                    ResponsibleParty.builder().familyName("Smith").givenName("John").build(), "rolecollide", "a", 0)
+                    .replace(":", ns)));
+                assertFalse(holder.equals(author));
+            }
+
+            @Test
+            @DisplayName("owner, resourceProvider and originator in Other contacts map to INSPIRE roles; mediator does not")
+            void otherContactRolesMapToInspire() {
+                val document = dataset("roleother");
+                document.setOtherContacts(List.of(
+                    ResponsibleParty.builder().familyName("A").givenName("Anna").role("owner").build(),
+                    ResponsibleParty.builder().familyName("B").givenName("Ben").role("resourceProvider").build(),
+                    ResponsibleParty.builder().familyName("C").givenName("Cat").role("originator").build(),
+                    ResponsibleParty.builder().familyName("D").givenName("Dan").role("mediator").build()
+                ));
+
+                template("rdf/ttl.ftl", document);
+
+                val record = createResource("https://example.com/id/roleother");
+                assertTrue(contactHasRole(record, "Anna", "owner"));
+                assertTrue(contactHasRole(record, "Ben", "resourceProvider"));
+                assertTrue(contactHasRole(record, "Cat", "originator"));
+                assertFalse(contactHasRole(record, "Anna", "originator"));
+                assertEquals(3, model.listSubjectsWithProperty(createProperty(RELATES_TO_ENTITY), record).toList().size());
+                assertFalse(model.contains(null, createProperty(FOAF_FAMILY_NAME), "D"));
+            }
+
+            @Test
+            @DisplayName("a blank contact beside a named one, in either order, neither crashes the export nor borrows the other's name or type")
+            void blankContactDoesNotLeak() {
+                val named = ResponsibleParty.builder().familyName("Wood").givenName("Claire").role("author").build();
+                val org = ResponsibleParty.builder().organisationName("Named Org").build();
+                val blank = ResponsibleParty.builder().build();
+
+                for (val pair : List.of(List.of(named, blank), List.of(blank, named),
+                                        List.of(org, blank), List.of(blank, org),
+                                        List.of(named, blank, org), List.of(blank, named, blank, org))) {
+                    val document = dataset("blankleak");
+                    document.setAuthors(pair);
+                    document.setRightsHolders(pair);
+
+                    model.removeAll();
+                    template("rdf/ttl.ftl", document);
+
+                    val expected = pair.stream().filter(c -> c != blank)
+                        .map(c -> c == named ? named.getFullName() : "Named Org").distinct().sorted().toList();
+                    val names = model.listObjectsOfProperty(createProperty(FOAF_NAME)).toList().stream()
+                        .map(n -> n.asLiteral().getString()).distinct().sorted().toList();
+                    assertThat(names, equalTo(expected));
+                    // Each node carries exactly one name and one type: nothing inherited.
+                    model.listSubjectsWithProperty(createProperty(FOAF_NAME)).forEach(node -> {
+                        assertEquals(1, model.listObjectsOfProperty(node, createProperty(FOAF_NAME)).toList().size());
+                        assertEquals(1, model.listObjectsOfProperty(node,
+                            createProperty("http://www.w3.org/1999/02/22-rdf-syntax-ns#type")).toList().size());
+                    });
+                    val record = createResource("https://example.com/id/blankleak");
+                    val described = (int) pair.stream().filter(c -> c != blank).count();
+                    assertEquals(described, model.listObjectsOfProperty(record, createProperty(CREATOR)).toList().size());
+                    assertEquals(described, model.listObjectsOfProperty(record, createProperty(RIGHTS_HOLDER)).toList().size());
+                }
             }
 
             @Test
@@ -2349,6 +2563,37 @@ public class RdfTurtleTest {
             }
 
             @Test
+            @DisplayName("a shared copyright node's notice is flattened exactly as before, not escaped (dri-one #359)")
+            void sharedCopyrightNoticeStaysFlattened() {
+                // Unlike a description, this node is shared and keyed on whitespace-folded text, so
+                // escaping its line breaks would add a label variant per record layout. It keeps
+                // the substitution it has always been published with: CR and LF each a space, and
+                // rdf/ttl.ftl's <#compress> then folds the resulting run into one.
+                // See sharedRightsLabel in templates/rdf/_macros.ftl.
+                template("rdf/ttl.ftl", withCopyright("cpybreak", "Owned by\r\nUKCEH"));
+
+                val rights = objectsOf("https://example.com/id/cpybreak", RIGHTS);
+                assertTrue(model.contains(
+                    rights.getFirst().asResource(), createProperty(COPYRIGHT_NOTICE), model.createLiteral("Owned by UKCEH")
+                ));
+            }
+
+            @Test
+            @DisplayName("a free-text licence label keeps line breaks flattened")
+            void licenceLabelStaysFlattened() {
+                val document = dataset("licbreak");
+                document.setUseConstraints(List.of(
+                    ResourceConstraint.builder().code("license").value("Bespoke\nlicence").build()
+                ));
+
+                template("rdf/ttl.ftl", document);
+
+                assertTrue(model.contains(
+                    null, createProperty(RDFS_LABEL), model.createLiteral("Bespoke licence")
+                ));
+            }
+
+            @Test
             @DisplayName("a copyright notice with no text emits no dcterms:rights")
             void emptyCopyrightNoticeIsSuppressed() {
                 template("rdf/ttl.ftl", withCopyright("cpyempty", ""));
@@ -2626,19 +2871,83 @@ public class RdfTurtleTest {
             assertThat(soleLiteral(DESCRIPTION), equalTo("UNC path \\\\server\\share"));
         }
 
+        /*
+         * Until dri-one #359 a double quote was published as an apostrophe and a line break as a
+         * space: valid Turtle, but not what the record says, and it flattened every multi-paragraph
+         * abstract (over half of EIDC's records) into one run of text. Each literal must now come
+         * back out of the graph exactly as it went in.
+         */
+
         @Test
-        @DisplayName("a double quote still becomes an apostrophe, and a line break a space")
-        void quotesAndNewlinesKeepTheirLongstandingTreatment() {
+        @DisplayName("a double quote is escaped, not replaced with an apostrophe")
+        void doubleQuoteSurvives() {
             val document = dataset("bsquote");
-            document.setDescription("A \"quoted\" phrase\nand a second line");
+            document.setDescription("Data for the project \"UK-China Virtual Joint Centre\".");
 
             template("rdf/ttl.ftl", document);
 
-            assertThat(
-                "substituting rather than escaping these is lossy but is what every "
-                    + "already-published literal carries; see templates/rdf/_turtle.ftl",
-                soleLiteral(DESCRIPTION), equalTo("A 'quoted' phrase and a second line")
+            assertThat(soleLiteral(DESCRIPTION), equalTo("Data for the project \"UK-China Virtual Joint Centre\"."));
+        }
+
+        @Test
+        @DisplayName("paragraph breaks survive, not flattened to spaces")
+        void paragraphBreaksSurvive() {
+            val document = dataset("bsparagraph");
+            document.setDescription("First paragraph.\n\nSecond paragraph.\nA third line.");
+
+            template("rdf/ttl.ftl", document);
+
+            assertThat(soleLiteral(DESCRIPTION), equalTo("First paragraph.\n\nSecond paragraph.\nA third line."));
+        }
+
+        @Test
+        @DisplayName("a CRLF line break survives with both characters")
+        void crlfSurvives() {
+            val document = dataset("bscrlf");
+            document.setDescription("Line one\r\nLine two\rLine three");
+
+            template("rdf/ttl.ftl", document);
+
+            assertThat(soleLiteral(DESCRIPTION), equalTo("Line one\r\nLine two\rLine three"));
+        }
+
+        @Test
+        @DisplayName("a backslash before a double quote does not swallow the quote's escape")
+        void backslashThenQuote() {
+            val document = dataset("bsthenquote");
+            document.setDescription("Path C:\\\"Program Files\"\\ ends \\");
+
+            template("rdf/ttl.ftl", document);
+
+            assertThat(soleLiteral(DESCRIPTION), equalTo("Path C:\\\"Program Files\"\\ ends \\"));
+        }
+
+        @Test
+        @DisplayName("a quote and a line break in a keyword literal survive")
+        void quoteAndLineBreakInKeyword() {
+            val document = dataset("bsquotekw");
+            document.setKeywordsOther(List.of(Keyword.builder().value("\"Soil\"\nmoisture").build()));
+
+            template("rdf/ttl.ftl", document);
+
+            assertTrue(
+                objectsOf(SUBJECT).stream()
+                    .anyMatch(o -> o.isLiteral() && o.asLiteral().getString().equals("\"Soil\"\nmoisture")),
+                "the keyword literal fallback escapes through the same function"
             );
+        }
+
+        @Test
+        @DisplayName("a quote and a line break in a monitoring facility's title survive")
+        void quoteAndLineBreakInMonitoringTitle() {
+            val facility = new MonitoringFacility()
+                .setId("bsquotefacility")
+                .setUri("https://example.com/id/bsquotefacility")
+                .setTitle("Site \"A\"\nNorth");
+
+            template("rdf/monitoring/facility.ftl", facility);
+
+            assertThat(soleLiteral(TITLE), equalTo("Site \"A\"\nNorth"));
         }
 
         @Test
@@ -2856,6 +3165,811 @@ public class RdfTurtleTest {
                     + "no email and no membership of itself (dri-one #320, #334)",
                 predicatesOf(ROR), equalTo(List.of(RDF_TYPE))
             );
+        }
+    }
+
+    @Nested
+    @DisplayName("Record dates and version")
+    class Dates {
+
+        private static final String DCT = "http://purl.org/dc/terms/";
+        private static final String DCAT_VERSION = "http://www.w3.org/ns/dcat#version";
+
+        private GeminiDocument dataset(String id) {
+            return (GeminiDocument) new GeminiDocument()
+                .setType("dataset")
+                .setId(id)
+                .setUri("https://example.com/id/" + id)
+                .setTitle("Dates");
+        }
+
+        private GeminiDocument withDates(DatasetReferenceDate.DatasetReferenceDateBuilder dates) {
+            val document = dataset("dates");
+            document.setDatasetReferenceDate(dates.build());
+            return document;
+        }
+
+        private Literal date(String value) {
+            return createTypedLiteral(value, XSDDatatype.XSDdate);
+        }
+
+        private boolean has(String predicate, RDFNode object) {
+            return model.contains(null, createProperty(predicate), object);
+        }
+
+        @Test
+        @DisplayName("publicationDate is dcterms:issued")
+        void publicationDateIsIssued() {
+            template("rdf/ttl.ftl", withDates(DatasetReferenceDate.builder()
+                .publicationDate(LocalDate.of(2020, 1, 2))));
+
+            assertTrue(has(DCT + "issued", date("2020-01-02")));
+        }
+
+        @Test
+        @DisplayName("releasedDate is dcterms:available, not the publication date")
+        void releasedDateIsAvailable() {
+            template("rdf/ttl.ftl", withDates(DatasetReferenceDate.builder()
+                .publicationDate(LocalDate.of(2020, 1, 2))
+                .releasedDate(LocalDate.of(2021, 3, 4))));
+
+            assertTrue(has(DCT + "available", date("2021-03-04")));
+            assertFalse(has(DCT + "available", date("2020-01-02")));
+        }
+
+        @Test
+        @DisplayName("dcterms:available falls back to the publication date")
+        void availableFallsBackToPublication() {
+            template("rdf/ttl.ftl", withDates(DatasetReferenceDate.builder()
+                .publicationDate(LocalDate.of(2020, 1, 2))));
+
+            assertTrue(has(DCT + "available", date("2020-01-02")));
+        }
+
+        @Test
+        @DisplayName("a future embargo release date stays a future dcterms:available")
+        void futureEmbargoKeepsFutureAvailable() {
+            template("rdf/ttl.ftl", withDates(DatasetReferenceDate.builder()
+                .publicationDate(LocalDate.of(2020, 1, 2))
+                .releasedDate(LocalDate.of(2099, 1, 1))));
+
+            assertTrue(has(DCT + "available", date("2099-01-01")));
+            assertTrue(has(DCT + "issued", date("2020-01-02")));
+        }
+
+        @Test
+        @DisplayName("creation and revision dates are dcterms:created and dcterms:modified")
+        void creationAndRevision() {
+            template("rdf/ttl.ftl", withDates(DatasetReferenceDate.builder()
+                .creationDate(LocalDate.of(2019, 5, 6))
+                .revisionDate(LocalDate.of(2022, 7, 8))));
+
+            assertTrue(has(DCT + "created", date("2019-05-06")));
+            assertTrue(has(DCT + "modified", date("2022-07-08")));
+        }
+
+        @Test
+        @DisplayName("a record without reference dates still renders, with no date predicates")
+        void noDates() {
+            template("rdf/ttl.ftl", dataset("nodates"));
+
+            assertFalse(model.contains(null, createProperty(DCT + "issued")));
+            assertFalse(model.contains(null, createProperty(DCT + "available")));
+            assertFalse(model.contains(null, createProperty(DCT + "created")));
+            assertFalse(model.contains(null, createProperty(DCT + "modified")));
+            assertFalse(model.contains(null, createProperty(DCAT_VERSION)));
+        }
+
+        @Test
+        @DisplayName("a Deleted record keeps its catalogue record node but exports no issued or available date")
+        void deletedRecordKeepsRecordNodeWithoutDates() {
+            val document = withDates(DatasetReferenceDate.builder()
+                .publicationDate(LocalDate.of(2020, 1, 2))
+                .releasedDate(LocalDate.of(2021, 3, 4)));
+            document.setAccessLimitation(AccessLimitation.builder().value("Deleted").availability("Deleted").build());
+
+            template("rdf/ttl.ftl", document);
+
+            assertTrue(model.contains(createResource("https://example.com/id/dates_record"),
+                createProperty("http://xmlns.com/foaf/0.1/primaryTopic"),
+                createResource("https://example.com/id/dates")));
+            assertFalse(model.contains(null, createProperty(DCT + "issued")));
+            assertFalse(model.contains(null, createProperty(DCT + "available")));
+        }
+
+        @Test
+        @DisplayName("an integer version is dcat:version")
+        void integerVersion() {
+            val document = dataset("v2");
+            document.setVersion(2);
+
+            template("rdf/ttl.ftl", document);
+
+            assertTrue(has(DCAT_VERSION, createPlainLiteral("2")));
+        }
+
+        @Test
+        @DisplayName("a decimal version is not localised")
+        void decimalVersion() {
+            val document = dataset("v36");
+            document.setVersion(3.6);
+
+            template("rdf/ttl.ftl", document);
+
+            assertTrue(has(DCAT_VERSION, createPlainLiteral("3.6")));
+        }
+
+        @Test
+        @DisplayName("a stored version of -1 is exported as is (controller ruling R3)")
+        void negativeVersionAsIs() {
+            val document = dataset("vminus");
+            document.setVersion(-1);
+
+            template("rdf/ttl.ftl", document);
+
+            assertTrue(has(DCAT_VERSION, createPlainLiteral("-1")));
+        }
+
+        @Test
+        @DisplayName("the superseded date is not exported")
+        void supersededDateIsNotExported() {
+            template("rdf/ttl.ftl", withDates(DatasetReferenceDate.builder()
+                .publicationDate(LocalDate.of(2020, 1, 2))
+                .supersededDate(LocalDate.of(2023, 9, 10))));
+
+            assertFalse(model.listStatements(null, null, date("2023-09-10")).hasNext());
+        }
+
+        @Test
+        @DisplayName("the catalogue record carries the metadata date")
+        void catalogRecordCarriesMetadataDate() {
+            val document = dataset("rec");
+            document.setMetadataDate(LocalDateTime.of(2024, 5, 6, 7, 8, 9));
+
+            template("rdf/ttl.ftl", document);
+
+            val record = createResource("https://example.com/id/rec_record");
+            assertTrue(model.contains(record, createProperty("http://www.w3.org/1999/02/22-rdf-syntax-ns#type"),
+                createResource("http://www.w3.org/ns/dcat#CatalogRecord")));
+            assertTrue(model.contains(record, createProperty("http://xmlns.com/foaf/0.1/primaryTopic"),
+                createResource("https://example.com/id/rec")));
+            assertTrue(model.contains(record, createProperty(DCT + "modified"),
+                createTypedLiteral("2024-05-06T07:08:09", XSDDatatype.XSDdateTime)));
+        }
+
+        @Test
+        @DisplayName("a metadata date on the minute keeps its zero seconds (ISO_LOCAL_DATE_TIME prints them)")
+        void metadataDateOnTheMinute() {
+            val document = dataset("recmin");
+            document.setMetadataDate(LocalDateTime.of(2024, 5, 6, 7, 8, 0));
+
+            template("rdf/ttl.ftl", document);
+
+            assertTrue(model.contains(createResource("https://example.com/id/recmin_record"),
+                createProperty(DCT + "modified"),
+                createTypedLiteral("2024-05-06T07:08:00", XSDDatatype.XSDdateTime)));
+        }
+
+        @Test
+        @DisplayName("no metadata date means a record node without dcterms:modified")
+        void noMetadataDateNoModified() {
+            template("rdf/ttl.ftl", dataset("norec"));
+
+            val record = createResource("https://example.com/id/norec_record");
+            assertTrue(model.contains(record, createProperty("http://xmlns.com/foaf/0.1/primaryTopic"),
+                createResource("https://example.com/id/norec")));
+            assertFalse(model.contains(record, createProperty(DCT + "modified")));
+        }
+
+        @Test
+        @DisplayName("a non-dataset type carrying dates gets them too")
+        void aggregateGetsDates() {
+            val document = (GeminiDocument) new GeminiDocument()
+                .setType("aggregate").setId("agg")
+                .setUri("https://example.com/id/agg").setTitle("Aggregate");
+            document.setDatasetReferenceDate(DatasetReferenceDate.builder()
+                .publicationDate(LocalDate.of(2020, 1, 2)).build());
+
+            template("rdf/ttl.ftl", document);
+
+            assertTrue(has(DCT + "issued", date("2020-01-02")));
+        }
+    }
+
+    @Nested
+    @DisplayName("Controlled vocabularies")
+    class ControlledVocabularies {
+
+        private static final String DCT = "http://purl.org/dc/terms/";
+        private static final String DCAT = "http://www.w3.org/ns/dcat#";
+        private static final String DOO = "https://digital.ceh.ac.uk/ontology/doo/";
+        private static final String EPSG_27700 = "http://www.opengis.net/def/crs/EPSG/0/27700";
+
+        private GeminiDocument dataset() {
+            return (GeminiDocument) new GeminiDocument()
+                .setType("dataset")
+                .setId("vocab")
+                .setUri("https://example.com/id/vocab")
+                .setTitle("Vocabularies");
+        }
+
+        private boolean has(String predicate, String object) {
+            return model.contains(null, createProperty(predicate), createResource(object));
+        }
+
+        private boolean hasAny(String predicate) {
+            return model.contains(null, createProperty(predicate));
+        }
+
+        @Test
+        @DisplayName("spatial representation types in DOO's allow-list are doo individuals; others are omitted")
+        void spatialRepresentationIsDoo() {
+            template("rdf/ttl.ftl", dataset().setSpatialRepresentationTypes(List.of("textTable", "Vector")));
+
+            assertTrue(has(DOO + "spatialRepresentationType", DOO + "textTable"));
+            assertTrue(has(DOO + "spatialRepresentationType", DOO + "vector"));
+        }
+
+        @Test
+        @DisplayName("a spatial representation type outside the allow-list emits nothing")
+        void unlistedSpatialRepresentationEmitsNothing() {
+            template("rdf/ttl.ftl", dataset().setSpatialRepresentationTypes(List.of("raster")));
+
+            assertFalse(hasAny(DOO + "spatialRepresentationType"));
+        }
+
+        @Test
+        @DisplayName("an EPSG spatial reference system is dcterms:conformsTo, and the EPSG node gains no record text")
+        void crsIsConformsTo() {
+            template("rdf/ttl.ftl", dataset().setSpatialReferenceSystems(List.of(
+                SpatialReferenceSystem.builder()
+                    .code("27700").codeSpace("urn:ogc:def:crs:EPSG").title("OSGB 1936 / British National Grid")
+                    .build())));
+
+            assertTrue(has(DCT + "conformsTo", EPSG_27700));
+            val epsg = createResource(EPSG_27700);
+            assertFalse(model.listStatements(epsg, null, (RDFNode) null).toList().stream()
+                .anyMatch(statement -> statement.getObject().isLiteral()));
+        }
+
+        @Test
+        @DisplayName("INSPIRE themes and ISO topic categories are dcat:theme; keywordsTheme stays dcterms:theme")
+        void inspireThemeAndTopicCategoryAreDcatTheme() {
+            val hydrography = "http://inspire.ec.europa.eu/theme/hy";
+            val biota = "http://inspire.ec.europa.eu/metadata-codelist/TopicCategory/biota";
+            template("rdf/ttl.ftl", dataset()
+                .setInspireThemes(List.of(InspireTheme.builder().theme("Hydrography").uri(hydrography).build()))
+                .setTopicCategories(List.of(Keyword.builder().value("Biota").URI(biota).build()))
+                .setKeywordsTheme(List.of(Keyword.builder().value("Soil").URI("http://example.com/soil").build())));
+
+            assertTrue(has(DCAT + "theme", hydrography));
+            assertTrue(has(DCAT + "theme", biota));
+            assertTrue(has(DCT + "theme", "http://example.com/soil"));
+            assertFalse(model.listStatements(createResource(hydrography), null, (RDFNode) null).toList().stream()
+                .anyMatch(statement -> statement.getObject().isLiteral()));
+        }
+
+        @Test
+        @DisplayName("present-but-blank entries emit no predicate and the file still parses")
+        void blankEntriesEmitNothing() {
+            template("rdf/ttl.ftl", dataset()
+                .setSpatialReferenceSystems(List.of(SpatialReferenceSystem.builder().build()))
+                .setInspireThemes(List.of(InspireTheme.builder().theme("Hydrography").build()))
+                .setTopicCategories(List.of(Keyword.builder().value("Biota").build()))
+                .setResourceMaintenance(List.of(ResourceMaintenance.builder().build())));
+
+            assertFalse(hasAny(DCT + "conformsTo"));
+            assertFalse(hasAny(DCAT + "theme"));
+            assertFalse(hasAny(DCT + "accrualPeriodicity"));
+        }
+
+        @Test
+        @DisplayName("an unmapped frequency and non-URI theme values emit nothing, and the file still parses")
+        void unmappedAndNonUriValuesEmitNothing() {
+            template("rdf/ttl.ftl", dataset()
+                .setResourceMaintenance(List.of(ResourceMaintenance.builder().frequencyOfUpdate("bogus").build()))
+                .setInspireThemes(List.of(InspireTheme.builder().theme("Hydrography").uri("not a uri").build()))
+                .setTopicCategories(List.of(Keyword.builder().value("Biota").URI("free text").build())));
+
+            assertFalse(hasAny(DCT + "accrualPeriodicity"));
+            assertFalse(hasAny(DCAT + "theme"));
+            assertTrue(model.contains(createResource("https://example.com/id/vocab"), null, (RDFNode) null));
+        }
+
+        @Test
+        @DisplayName("spatial representation matching is case-insensitive and writes DOO's case")
+        void spatialRepresentationMatchesCaseInsensitively() {
+            template("rdf/ttl.ftl", dataset().setSpatialRepresentationTypes(
+                List.of("textTable", "Vector", "STEREOMODEL", "video")));
+
+            val objects = model.listObjectsOfProperty(createProperty(DOO + "spatialRepresentationType")).toList()
+                .stream().map(Object::toString).collect(java.util.stream.Collectors.toSet());
+            assertThat(objects, equalTo(java.util.Set.of(
+                DOO + "textTable", DOO + "vector", DOO + "stereoModel", DOO + "video")));
+        }
+
+        @Test
+        @DisplayName("a mixed spatial representation list keeps only the allow-listed entries")
+        void mixedSpatialRepresentationKeepsAllowListed() {
+            template("rdf/ttl.ftl", dataset().setSpatialRepresentationTypes(List.of("raster", "grid")));
+
+            val objects = model.listObjectsOfProperty(createProperty(DOO + "spatialRepresentationType")).toList()
+                .stream().map(Object::toString).collect(java.util.stream.Collectors.toSet());
+            assertThat(objects, equalTo(java.util.Set.of(DOO + "grid")));
+        }
+
+        @Test
+        @DisplayName("a Deleted record exports none of the controlled-vocabulary properties")
+        void deletedRecordEmitsNoControlledVocabularies() {
+            val document = dataset()
+                .setSpatialRepresentationTypes(List.of("vector"))
+                .setSpatialReferenceSystems(List.of(SpatialReferenceSystem.builder().code("27700").build()))
+                .setInspireThemes(List.of(InspireTheme.builder()
+                    .theme("Hydrography").uri("http://inspire.ec.europa.eu/theme/hy").build()))
+                .setResourceMaintenance(List.of(ResourceMaintenance.builder().frequencyOfUpdate("daily").build()));
+            document.setAccessLimitation(AccessLimitation.builder().value("Deleted").availability("Deleted").build());
+
+            template("rdf/ttl.ftl", document);
+
+            assertFalse(hasAny(DOO + "spatialRepresentationType"));
+            assertFalse(hasAny(DCT + "conformsTo"));
+            assertFalse(hasAny(DCAT + "theme"));
+            assertFalse(hasAny(DCT + "accrualPeriodicity"));
+        }
+
+        @Test
+        @DisplayName("update frequency is dcterms:accrualPeriodicity with the EU frequency IRI")
+        void frequencyIsAccrualPeriodicity() {
+            template("rdf/ttl.ftl", dataset().setResourceMaintenance(List.of(
+                ResourceMaintenance.builder().frequencyOfUpdate("notPlanned").build())));
+
+            assertTrue(has(DCT + "accrualPeriodicity",
+                "http://publications.europa.eu/resource/authority/frequency/NOT_PLANNED"));
+        }
+    }
+
+    @Nested
+    @DisplayName("Descriptions: geometry, alternative titles, resolutions, keywords, supplemental links")
+    class Descriptions {
+
+        private static final String DCT = "http://purl.org/dc/terms/";
+        private static final String DCAT = "http://www.w3.org/ns/dcat#";
+        private static final String GEO = "http://www.opengis.net/ont/geosparql#";
+        private static final String FOAF = "http://xmlns.com/foaf/0.1/";
+        private static final String RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type";
+        private static final String FABIO_EXPRESSION = "http://purl.org/spar/fabio/Expression";
+        private static final String BASE = "https://example.com/id/";
+
+        private GeminiDocument dataset() {
+            return (GeminiDocument) new GeminiDocument()
+                .setType("dataset")
+                .setId("desc")
+                .setUri(BASE + "desc")
+                .setTitle("Descriptions");
+        }
+
+        private Resource record() {
+            return createResource(BASE + "desc");
+        }
+
+        private List<RDFNode> objects(Resource subject, String predicate) {
+            return model.listObjectsOfProperty(subject, createProperty(predicate)).toList();
+        }
+
+        private Literal wkt(String lexicalForm) {
+            return createTypedLiteral(lexicalForm,
+                org.apache.jena.datatypes.TypeMapper.getInstance().getSafeTypeByName(GEO + "wktLiteral"));
+        }
+
+        private SpatialResolution resolution(String distance, String uom) {
+            return SpatialResolution.builder().distance(distance).uom(uom).build();
+        }
+
+        @Test
+        @DisplayName("a bounding box gets a GeoSPARQL geometry with the same WKT, and keeps dcat:bbox")
+        void boundingBoxGetsGeoSparqlGeometry() {
+            val box = BoundingBox.builder()
+                .westBoundLongitude("-3.5").eastBoundLongitude("1.5")
+                .southBoundLatitude("50.0").northBoundLatitude("55.5").build();
+            template("rdf/ttl.ftl", dataset().setBoundingBoxes(List.of(box)));
+
+            val geometry = createResource(BASE + "desc_geom0");
+            assertTrue(model.contains(record(), createProperty(GEO + "hasGeometry"), geometry));
+            assertTrue(model.contains(geometry, createProperty(RDF_TYPE), createResource(GEO + "Geometry")));
+            assertTrue(model.contains(geometry, createProperty(GEO + "asWKT"),
+                wkt(box.getWkt())));
+            val spatial = objects(record(), DCT + "spatial");
+            assertEquals(1, spatial.size());
+            assertTrue(model.contains(spatial.get(0).asResource(), createProperty(DCAT + "bbox"),
+                wkt(box.getWkt())));
+        }
+
+        @Test
+        @DisplayName("each of several bounding boxes gets its own indexed geometry node")
+        void severalBoundingBoxesGetDistinctGeometries() {
+            val first = BoundingBox.builder()
+                .westBoundLongitude("-3").eastBoundLongitude("1").southBoundLatitude("50").northBoundLatitude("55").build();
+            val second = BoundingBox.builder()
+                .westBoundLongitude("4").eastBoundLongitude("6").southBoundLatitude("10").northBoundLatitude("12").build();
+            template("rdf/ttl.ftl", dataset().setBoundingBoxes(List.of(first, second)));
+
+            assertEquals(2, objects(record(), GEO + "hasGeometry").size());
+            assertTrue(model.contains(createResource(BASE + "desc_geom1"), createProperty(GEO + "asWKT"),
+                wkt(second.getWkt())));
+        }
+
+        @Test
+        @DisplayName("a facility geometry gets a GeoSPARQL geometry and keeps dcterms:geometry")
+        void facilityPointGetsGeoSparqlGeometry() {
+            val facility = new MonitoringFacility();
+            facility.setId("fac").setUri(BASE + "fac").setTitle("Point facility");
+            facility.setGeometry(Geometry.builder()
+                .geometryString("{\"type\":\"Feature\",\"properties\":{},\"geometry\":"
+                    + "{\"type\":\"Point\",\"coordinates\":[-2.8288,51.2074]}}")
+                .build());
+
+            template("rdf/monitoring/facility.ftl", facility);
+
+            val geometry = createResource(BASE + "fac_geom");
+            val wkt = objects(createResource(BASE + "fac"), DCT + "geometry");
+            assertEquals(1, wkt.size());
+            assertEquals(GEO + "wktLiteral", wkt.get(0).asLiteral().getDatatypeURI());
+            assertTrue(wkt.get(0).asLiteral().getLexicalForm().startsWith("POINT"));
+            assertTrue(model.contains(createResource(BASE + "fac"), createProperty(GEO + "hasGeometry"), geometry));
+            assertTrue(model.contains(geometry, createProperty(RDF_TYPE), createResource(GEO + "Geometry")));
+            assertTrue(model.contains(geometry, createProperty(GEO + "asWKT"), wkt.get(0)));
+        }
+
+        @Test
+        @DisplayName("a facility without a geometry emits no geometry properties and the file parses")
+        void facilityWithoutGeometryEmitsNothing() {
+            val facility = new MonitoringFacility();
+            facility.setId("nogeo").setUri(BASE + "nogeo").setTitle("No geometry");
+
+            template("rdf/monitoring/facility.ftl", facility);
+
+            val subject = createResource(BASE + "nogeo");
+            assertTrue(objects(subject, DCT + "geometry").isEmpty());
+            assertTrue(objects(subject, GEO + "hasGeometry").isEmpty());
+            assertTrue(model.contains(subject, createProperty(DCT + "title")));
+        }
+
+        @Test
+        @DisplayName("a programme envelope also carries a WKT polygon with the same corners")
+        void programmeEnvelopeGetsWkt() {
+            val programme = new MonitoringProgramme();
+            programme.setId("prog").setUri(BASE + "prog").setTitle("Programme");
+            programme.setBoundingBox(BoundingBox.builder()
+                .westBoundLongitude("-8.6481").eastBoundLongitude("-0.7282")
+                .southBoundLatitude("54.6343").northBoundLatitude("60.8614").build());
+
+            template("rdf/monitoring/programme.ftl", programme);
+
+            val bbox = createResource(BASE + "prog_bbox");
+            assertTrue(model.contains(createResource(BASE + "prog"), createProperty(GEO + "hasBoundingBox"), bbox));
+            assertTrue(model.contains(createResource(BASE + "prog"), createProperty(GEO + "hasGeometry"), bbox));
+            assertTrue(model.contains(bbox, createProperty(GEO + "asEnvelope"), createTypedLiteral(
+                "ENVELOPE(-8.6481, -0.7282, 54.6343, 60.8614)",
+                org.apache.jena.datatypes.TypeMapper.getInstance().getSafeTypeByName(GEO + "envelopeLiteral"))));
+            assertTrue(model.contains(bbox, createProperty(GEO + "asWKT"), wkt(
+                "POLYGON((-8.6481 54.6343, -0.7282 54.6343, -0.7282 60.8614, -8.6481 60.8614, -8.6481 54.6343))")));
+        }
+
+        @Test
+        @DisplayName("each alternate title is a dcterms:alternative literal")
+        void alternativeTitles() {
+            template("rdf/ttl.ftl", dataset().setAlternateTitles(List.of("First name", "Second 'name'")));
+
+            val titles = objects(record(), DCT + "alternative").stream()
+                .map(node -> node.asLiteral().getLexicalForm()).sorted().toList();
+            assertThat(titles, equalTo(List.of("First name", "Second 'name'")));
+        }
+
+        @Test
+        @DisplayName("blank alternate titles emit nothing")
+        void blankAlternativeTitlesEmitNothing() {
+            template("rdf/ttl.ftl", dataset().setAlternateTitles(List.of(" ", "")));
+
+            assertTrue(objects(record(), DCT + "alternative").isEmpty());
+        }
+
+        @Test
+        @DisplayName("a spatial resolution in metres is an xsd:decimal; an unparseable one emits nothing and the file parses")
+        void spatialResolution() {
+            template("rdf/ttl.ftl", dataset().setSpatialResolutions(List.of(resolution("1000", "urn:ogc:def:uom:EPSG::9001"))));
+            assertTrue(model.contains(record(), createProperty(DCAT + "spatialResolutionInMeters"),
+                createTypedLiteral("1000", XSDDatatype.XSDdecimal)));
+
+            model = ModelFactory.createDefaultModel();
+            template("rdf/ttl.ftl", dataset().setSpatialResolutions(List.of(resolution("1,000", "m"))));
+            assertTrue(objects(record(), DCAT + "spatialResolutionInMeters").isEmpty());
+            assertTrue(model.contains(record(), createProperty(DCT + "title")));
+        }
+
+        @Test
+        @DisplayName("a temporal resolution is an xsd:duration; one that does not map emits nothing")
+        void temporalResolution() {
+            template("rdf/ttl.ftl", dataset().setTemporalResolution(List.of("daily", "bi-weekly")));
+
+            val durations = objects(record(), DCAT + "temporalResolution");
+            assertEquals(1, durations.size());
+            assertEquals(createTypedLiteral("P1D", XSDDatatype.XSDduration), durations.get(0));
+        }
+
+        @Test
+        @DisplayName("keyword values are also dcat:keyword literals; blank values are not")
+        void keywordsAlsoDcatKeyword() {
+            template("rdf/ttl.ftl", dataset().setKeywordsTheme(List.of(
+                Keyword.builder().value("soil").URI("http://example.com/soil").build(),
+                Keyword.builder().value("").URI("http://example.com/blank").build(),
+                Keyword.builder().value("  ").build())));
+
+            assertTrue(model.contains(record(), createProperty(DCT + "subject"), createResource("http://example.com/soil")));
+            val keywords = objects(record(), DCAT + "keyword").stream()
+                .map(node -> node.asLiteral().getLexicalForm()).toList();
+            assertThat(keywords, equalTo(List.of("soil")));
+        }
+
+        @Test
+        @DisplayName("a related article is dcterms:isReferencedBy a fabio:Expression, and is one node when also an incoming citation")
+        void relatedArticleIsReferencedBy() {
+            template("rdf/ttl.ftl", dataset().setSupplemental(List.of(
+                Supplemental.builder().function("relatedArticle").url("https://doi.org/10.1/x").build())));
+
+            val article = createResource("https://doi.org/10.1/x");
+            assertTrue(model.contains(record(), createProperty(DCT + "isReferencedBy"), article));
+            assertTrue(model.contains(article, createProperty(RDF_TYPE), createResource(FABIO_EXPRESSION)));
+        }
+
+        @Test
+        @DisplayName("an article that is both a citation and a related article is one node with one type statement")
+        void relatedArticleAndCitationShareANode() {
+            val document = dataset()
+                .setSupplemental(List.of(
+                    Supplemental.builder().function("isReferencedBy").url("https://doi.org/10.1/x").build()));
+            document.setIncomingCitations(List.of(
+                Supplemental.builder().url("https://doi.org/10.1/x").description("A citation").build()));
+
+            template("rdf/ttl.ftl", document);
+
+            val article = createResource("https://doi.org/10.1/x");
+            assertEquals(1, model.listStatements(article, createProperty(RDF_TYPE), createResource(FABIO_EXPRESSION)).toList().size());
+            assertEquals(1, model.listStatements(record(), createProperty(DCT + "isReferencedBy"), article).toList().size());
+            assertEquals(1, objects(article, DCT + "bibliographicCitation").size());
+        }
+
+        @Test
+        @DisplayName("a related article without a URL emits nothing")
+        void relatedArticleWithoutUrlEmitsNothing() {
+            template("rdf/ttl.ftl", dataset().setSupplemental(List.of(
+                Supplemental.builder().function("relatedArticle").name("No link").build())));
+
+            assertTrue(objects(record(), DCT + "isReferencedBy").isEmpty());
+            assertTrue(model.listSubjectsWithProperty(createProperty(RDF_TYPE), createResource(FABIO_EXPRESSION)).toList().isEmpty());
+        }
+
+        @Test
+        @DisplayName("a website is a foaf:page")
+        void websiteIsFoafPage() {
+            template("rdf/ttl.ftl", dataset().setSupplemental(List.of(
+                Supplemental.builder().function("website").url("https://example.org/project").build())));
+
+            assertTrue(model.contains(record(), createProperty(FOAF + "page"), createResource("https://example.org/project")));
+        }
+
+        @Test
+        @DisplayName("a related dataset is a dcterms:relation to the external URL")
+        void relatedDatasetIsRelation() {
+            template("rdf/ttl.ftl", dataset().setSupplemental(List.of(
+                Supplemental.builder().function("relatedDataset").url("https://example.org/data").build())));
+
+            assertTrue(model.contains(record(), createProperty(DCT + "relation"), createResource("https://example.org/data")));
+        }
+
+        @Test
+        @DisplayName("an unusable supplemental URL or an unknown function emits nothing and the file parses")
+        void unusableSupplementalEmitsNothing() {
+            template("rdf/ttl.ftl", dataset().setSupplemental(List.of(
+                Supplemental.builder().function("website").url("not a url").build(),
+                Supplemental.builder().function("somethingElse").url("https://example.org/x").build(),
+                Supplemental.builder().url("https://example.org/y").build())));
+
+            assertTrue(objects(record(), FOAF + "page").isEmpty());
+            assertTrue(objects(record(), DCT + "relation").isEmpty());
+            assertTrue(objects(record(), DCT + "isReferencedBy").isEmpty());
+        }
+
+        private static final String WMS_URL =
+            "https://catalogue.ceh.ac.uk/maps/x?service=WMS&request=GetCapabilities";
+        private static final String WMS_URL_2 =
+            "https://catalogue.ceh.ac.uk/maps/y?service=WMS&request=GetCapabilities";
+        private static final String DATA_SERVICE = DCAT + "DataService";
+
+        private OnlineResource wms(String url) {
+            return OnlineResource.builder().url(url).function("information").build();
+        }
+
+        @Test
+        @DisplayName("a dataset's WMS link becomes a dcat:DataService with its own distribution")
+        void datasetWmsBecomesDataService() {
+            template("rdf/ttl.ftl", dataset().setOnlineResources(List.of(
+                OnlineResource.builder().url("https://data-package.ceh.ac.uk/data/abc").function("download").build(),
+                wms(WMS_URL))));
+
+            val service = createResource(BASE + "desc_wms0");
+            assertTrue(model.contains(service, createProperty(RDF_TYPE), createResource(DATA_SERVICE)));
+            assertTrue(model.contains(service, createProperty(DCAT + "endpointURL"), createResource(WMS_URL)));
+            assertTrue(model.contains(service, createProperty(DCAT + "servesDataset"), record()));
+
+            val distributions = objects(record(), DCAT + "distribution");
+            val viaService = distributions.stream().map(RDFNode::asResource)
+                .filter(d -> model.contains(d, createProperty(DCAT + "accessService"), service)).toList();
+            assertEquals(1, viaService.size());
+            assertTrue(model.contains(viaService.get(0), createProperty(DCAT + "accessURL"), createResource(WMS_URL)));
+            val download = distributions.stream().map(RDFNode::asResource)
+                .filter(d -> model.contains(d, createProperty(DCAT + "accessURL"),
+                    createResource("https://data-package.ceh.ac.uk/data/abc"))).toList();
+            assertEquals(1, download.size());
+            assertTrue(objects(download.get(0), DCAT + "accessService").isEmpty());
+        }
+
+        @Test
+        @DisplayName("each of several WMS links gets its own indexed service node")
+        void severalWmsLinksGetDistinctNodes() {
+            template("rdf/ttl.ftl", dataset().setOnlineResources(List.of(wms(WMS_URL), wms(WMS_URL_2))));
+
+            assertTrue(model.contains(createResource(BASE + "desc_wms0"), createProperty(DCAT + "endpointURL"), createResource(WMS_URL)));
+            assertTrue(model.contains(createResource(BASE + "desc_wms1"), createProperty(DCAT + "endpointURL"), createResource(WMS_URL_2)));
+            assertEquals(2, objects(record(), DCAT + "distribution").size());
+        }
+
+        @Test
+        @DisplayName("a service record with a WMS link is itself the dcat:DataService")
+        void serviceRecordIsItselfADataService() {
+            val document = (GeminiDocument) dataset().setType("service")
+                .setOnlineResources(List.of(wms(WMS_URL)));
+            template("rdf/ttl.ftl", document);
+
+            assertTrue(model.contains(record(), createProperty(RDF_TYPE), createResource(DATA_SERVICE)));
+            assertTrue(model.contains(record(), createProperty(RDF_TYPE),
+                createResource("http://purl.org/dc/dcmitype/Service")));
+            assertTrue(model.contains(record(), createProperty(DCAT + "endpointURL"), createResource(WMS_URL)));
+            assertFalse(model.containsResource(createResource(BASE + "desc_wms0")));
+        }
+
+        @Test
+        @DisplayName("a service record with several WMS links has several endpoint URLs")
+        void serviceRecordWithSeveralWmsLinks() {
+            val document = (GeminiDocument) dataset().setType("service")
+                .setOnlineResources(List.of(wms(WMS_URL), wms(WMS_URL_2)));
+            template("rdf/ttl.ftl", document);
+
+            assertEquals(2, objects(record(), DCAT + "endpointURL").size());
+        }
+
+        @Test
+        @DisplayName("a service record without a WMS link is not a dcat:DataService")
+        void serviceWithoutWmsIsNotADataService() {
+            val document = (GeminiDocument) dataset().setType("service")
+                .setOnlineResources(List.of(OnlineResource.builder().url("https://example.org/x").build()));
+            template("rdf/ttl.ftl", document);
+
+            assertFalse(model.contains(record(), createProperty(RDF_TYPE), createResource(DATA_SERVICE)));
+        }
+
+        private static final String REQUIRES_URI = DCT + "requires";
+
+        // Strict stubs reject a call whose arguments differ from the stubbed ones, and the
+        // template asks for every relationship; a test overrides only the one it covers.
+        private void stubRequires(GeminiDocument document, List<Link> targets) {
+            lenient().when(jenaLookupService.relationships(
+                ArgumentMatchers.anyString(), ArgumentMatchers.anyString())).thenReturn(List.of());
+            lenient().when(jenaLookupService.inverseRelationships(
+                ArgumentMatchers.anyString(), ArgumentMatchers.anyString())).thenReturn(List.of());
+            lenient().when(jenaLookupService.relationships(document.getUri(), REQUIRES_URI)).thenReturn(targets);
+        }
+
+        private Link target(String id, String type, String availability, String publicationStatus) {
+            return Link.builder().href(BASE + id).associationType(type)
+                .availability(availability).publicationStatus(publicationStatus).build();
+        }
+
+        @Test
+        @DisplayName("a WMS service record serves the published datasets it requires, and nothing else")
+        void serviceServesOnlyPublishedDatasets() {
+            val document = (GeminiDocument) dataset().setType("service")
+                .setOnlineResources(List.of(wms(WMS_URL)));
+            stubRequires(document, List.of(
+                target("live", "dataset", "Available", "published"),
+                target("gone", "dataset", "Deleted", "published"),
+                target("draftds", "dataset", "Available", "draft"),
+                target("agg", "aggregate", "Available", "published")));
+
+            template("rdf/ttl.ftl", document);
+
+            val serves = createProperty(DCAT + "servesDataset");
+            assertTrue(model.contains(record(), serves, createResource(BASE + "live")));
+            assertFalse(model.contains(record(), serves, createResource(BASE + "gone")));
+            assertFalse(model.contains(record(), serves, createResource(BASE + "draftds")));
+            assertFalse(model.contains(record(), serves, createResource(BASE + "agg")));
+        }
+
+        @Test
+        @DisplayName("a service record with no WMS link gets no dcat:servesDataset")
+        void serviceWithoutWmsServesNothing() {
+            val document = (GeminiDocument) dataset().setType("service")
+                .setOnlineResources(List.of(OnlineResource.builder().url("https://example.org/x").build()));
+            stubRequires(document, List.of(target("live", "dataset", "Available", "published")));
+
+            template("rdf/ttl.ftl", document);
+
+            assertTrue(objects(record(), DCAT + "servesDataset").isEmpty());
+        }
+
+        @Test
+        @DisplayName("an unusable WMS link is dropped before indexing, so the nodes stay aligned")
+        void unusableWmsLinkDoesNotShiftIndex() {
+            template("rdf/ttl.ftl", dataset().setOnlineResources(List.of(
+                wms("https://x/a b?service=WMS&request=GetCapabilities"), wms(WMS_URL))));
+
+            val node = createResource(BASE + "desc_wms0");
+            assertTrue(model.contains(node, createProperty(DCAT + "endpointURL"), createResource(WMS_URL)));
+            assertFalse(model.containsResource(createResource(BASE + "desc_wms1")));
+            val distributions = objects(record(), DCAT + "distribution");
+            assertEquals(1, distributions.size());
+            assertTrue(model.contains(distributions.get(0).asResource(),
+                createProperty(DCAT + "accessService"), node));
+        }
+
+        @Test
+        @DisplayName("a non-WMS online resource creates no DataService")
+        void nonWmsOnlineResourceIsIgnored() {
+            template("rdf/ttl.ftl", dataset().setOnlineResources(List.of(
+                OnlineResource.builder().url("https://example.org/page").function("information").build())));
+
+            assertFalse(model.containsResource(createResource(BASE + "desc_wms0")));
+            assertTrue(objects(record(), DCAT + "distribution").isEmpty());
+        }
+
+        @Test
+        @DisplayName("a Deleted record exports no WMS DataService")
+        void deletedRecordEmitsNoWms() {
+            val dataset = dataset().setOnlineResources(List.of(wms(WMS_URL)));
+            dataset.setAccessLimitation(AccessLimitation.builder().value("Deleted").availability("Deleted").build());
+            template("rdf/ttl.ftl", dataset);
+            assertFalse(model.containsResource(createResource(BASE + "desc_wms0")));
+            assertTrue(objects(record(), DCAT + "distribution").isEmpty());
+
+            val service = (GeminiDocument) dataset().setType("service").setOnlineResources(List.of(wms(WMS_URL)));
+            service.setAccessLimitation(AccessLimitation.builder().value("Deleted").availability("Deleted").build());
+            template("rdf/ttl.ftl", service);
+            assertTrue(objects(record(), DCAT + "endpointURL").isEmpty());
+        }
+
+        @Test
+        @DisplayName("a Deleted record exports none of the new description properties")
+        void deletedRecordEmitsNoDescriptions() {
+            val document = dataset()
+                .setAlternateTitles(List.of("Other"))
+                .setKeywordsTheme(List.of(Keyword.builder().value("soil").build()))
+                .setSupplemental(List.of(
+                    Supplemental.builder().function("website").url("https://example.org/p").build(),
+                    Supplemental.builder().function("relatedArticle").url("https://doi.org/10.1/d").build()))
+                .setSpatialResolutions(List.of(resolution("10", "m")))
+                .setTemporalResolution(List.of("daily"))
+                .setBoundingBoxes(List.of(BoundingBox.builder()
+                    .westBoundLongitude("-3").eastBoundLongitude("1").southBoundLatitude("50").northBoundLatitude("55").build()));
+            document.setAccessLimitation(AccessLimitation.builder().value("Deleted").availability("Deleted").build());
+
+            template("rdf/ttl.ftl", document);
+
+            assertTrue(objects(record(), DCT + "alternative").isEmpty());
+            assertTrue(objects(record(), DCAT + "keyword").isEmpty());
+            assertTrue(objects(record(), FOAF + "page").isEmpty());
+            assertTrue(objects(record(), GEO + "hasGeometry").isEmpty());
+            assertTrue(objects(record(), DCT + "isReferencedBy").isEmpty());
+            assertTrue(objects(record(), DCAT + "spatialResolutionInMeters").isEmpty());
+            assertTrue(objects(record(), DCAT + "temporalResolution").isEmpty());
         }
     }
 

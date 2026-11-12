@@ -4,7 +4,6 @@
 
 @import "leaflet-draw/dist/leaflet.draw.css";
 @import "leaflet/dist/leaflet.css";
-@import "jquery-ui/dist/themes/base/jquery-ui.min.css";
 @import "leaflet.markercluster/dist/MarkerCluster.css";
 @import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 @import "select2/dist/css/select2.min.css";
@@ -240,18 +239,22 @@ textarea.editor-textarea {
                 }
             }
 
+            // Whether the organisation has a RoR ID, as a badge inside the end of its field. Placed on
+            // the field's container rather than after it, as the organisation's location follows the
+            // field (dri-one #417)
             .dataentry:has(.ror) {
                 div:has(>.orgAutocomplete) {
-                    margin-block-end: -25px;
+                    position: relative;
 
                     &:after {
                         font-family: var(--font-stack-icons);
                         font-weight: 900;
                         content: var(--hasrorcontent, "\f06a");
                         color: var(--hasrorcolor, lightgray);
-                        position: relative;
-                        top: -30px;
-                        right: calc(-100% + 25px);
+                        position: absolute;
+                        top: .4rem;
+                        right: calc(var(--bs-gutter-x, 1.5rem) * .5 + .5rem);
+                        pointer-events: none;
                     }
                 }
             }
@@ -262,12 +265,11 @@ textarea.editor-textarea {
                         --hasrorcontent: url(/static/img/ror_16x16.png) "\f00c" / "has valid RoR";
                         --hasrorcolor: green;
                         font-size: .8rem;
-                        right: calc(-100% + 36px);
                     }
                 }
             }
 
-            .ui-sortable {
+            .sortable-list {
                 .row {
                     .provenance {
                         border-block-end: 1px solid #eee;
@@ -641,9 +643,17 @@ textarea.editor-textarea {
                 line-height: 2.5em;
             }
 
-            .ui-sortable,
-            .ui-sortable-handle {
+            // Rows are dragged from anywhere but their form controls (utils/sortable.js)
+            .sortable-list > * {
                 cursor: move;
+            }
+
+            .sortable-list.is-sorting {
+                user-select: none;
+
+                > .sorting {
+                    opacity: .6;
+                }
             }
 
             .catalogueSearch {
@@ -695,33 +705,6 @@ textarea.editor-textarea {
             }
         }
 
-        ul.ui-autocomplete {
-            li.ui-menu-item {
-                font-size: 0.8em;
-            }
-        }
-
-        .ui-autocomplete {
-            max-height: 350px;
-            overflow-y: auto;
-            overflow-x: hidden;
-            scrollbar-gutter: stable;
-            scrollbar-width: thin;
-
-
-            &::-webkit-scrollbar {
-                width: 8px;
-            }
-
-            &::-webkit-scrollbar-track {
-                background: #f1f1f1;
-            }
-
-            &::-webkit-scrollbar-thumb {
-                background: #999;
-            }
-        }
-
         .mapDataSource-header {
             display: flex;
             justify-content: space-between;
@@ -731,14 +714,153 @@ textarea.editor-textarea {
     }
 }
 
-.relationship-autocomplete {
-    border-color: transparent;
+// A look-up box's matches (utils/autocomplete.js): a Bootstrap dropdown menu on the page's body,
+// beneath its field. Above the editor's sticky menu (z-index 1000), and scrolled when long. These
+// rules were written for jQuery UI's menu inside the editor, where its menu never was: it was on the
+// body too, so they had never applied (dri-one #533)
+.autocomplete-menu {
+    z-index: 1040;
+    max-height: 350px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: thin;
 
-    div.ui-menu-item-wrapper {
+    .dropdown-item {
+        cursor: pointer;
+        white-space: normal;
+    }
+
+    // What the menu says when it has nothing to offer: can't be chosen, but is there to be read
+    .autocomplete-notice {
+        color: #4a4a4a;
+        font-style: italic;
+        cursor: default;
+    }
+}
+
+// An organisation's name, and beneath it, quieter, where it is, what it is and its website (dri-one #417)
+.org-autocomplete {
+    .dropdown-item {
         border-block-end: 1px solid lightgray;
 
         &:hover,
-        &:focus-visible {
+        &.active {
+            background-color: var(--ukceh-colour-data);
+            color: black;
+        }
+    }
+
+    .org-name,
+    .org-details {
+        display: block;
+    }
+
+    // #4a4a4a, not gray, to keep AA contrast on the highlighted row as well as on white
+    .org-details {
+        color: #4a4a4a;
+        font-size: .9rem;
+    }
+
+    .org-alias {
+        font-style: italic;
+    }
+}
+
+// Where the organisation chosen is, beneath its name
+.org-location {
+    margin-block-start: .25rem;
+}
+
+// A person the catalogue already names with an ORCID: their name, and beneath it, quieter, their iD,
+// where they work and how many records name them (dri-one #534)
+.person-autocomplete {
+    .dropdown-item {
+        border-block-end: 1px solid lightgray;
+
+        &:hover,
+        &.active {
+            background-color: var(--ukceh-colour-data);
+            color: black;
+        }
+    }
+}
+
+.person-option {
+    .person-name,
+    .person-details {
+        display: block;
+    }
+
+    // #4a4a4a, not gray, to keep AA contrast on the highlighted row as well as on white
+    .person-details {
+        color: #4a4a4a;
+        font-size: .9rem;
+    }
+
+    .person-alias {
+        font-style: italic;
+    }
+}
+
+// A contact's organisation and the person there are two things, so each is boxed under its own
+// heading and colour: earth for the organisation, water for the person
+.contact-group {
+    --contact-group-accent: var(--ukceh-colour-earth);
+    margin-block: .75rem;
+    padding: .25rem .75rem .5rem;
+    border: 1px solid lightgray;
+    border-inline-start: .3rem solid var(--contact-group-accent);
+    border-radius: .25rem;
+    background-color: color-mix(in srgb, var(--contact-group-accent) 15%, white);
+
+    &.contact-group-person {
+        --contact-group-accent: var(--ukceh-colour-water);
+        background-color: color-mix(in srgb, var(--contact-group-accent) 7%, white);
+    }
+
+    // Bootstrap's legend: inside the box, across its top, rather than on its border
+    .contact-group-legend {
+        margin-block-end: .25rem;
+        font-size: 1rem;
+        font-weight: bold;
+
+        i {
+            margin-inline-end: .25rem;
+        }
+    }
+
+    // #4a4a4a for AA contrast on the tinted background
+    .contact-group-hint {
+        margin-inline-start: .25rem;
+        color: #4a4a4a;
+        font-size: .875rem;
+        font-weight: normal;
+    }
+}
+
+// What ORCID's registry says of the iD given, and the iDs the catalogue has for the name typed
+.orcid-status,
+.orcid-suggestions {
+    margin-block-start: .25rem;
+}
+
+.orcid-suggestion {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin-block-end: .25rem;
+
+    .btn {
+        flex-shrink: 0;
+    }
+}
+
+.relationship-autocomplete {
+    .dropdown-item {
+        border-block-end: 1px solid lightgray;
+
+        &:hover,
+        &.active {
             background-color: var(--ukceh-colour-data);
             color: black;
         }
@@ -747,19 +869,6 @@ textarea.editor-textarea {
             display: block;
             color: gray;
             font-size: .9rem;
-        }
-    }
-
-    // What the menu says when it has nothing to offer: can't be chosen, but is there to be read,
-    // which jQuery UI's .35 opacity for a disabled item made hard
-    .relationship-notice.ui-state-disabled {
-        opacity: 1;
-        margin: 0;
-
-        div {
-            padding: .5rem;
-            color: #4a4a4a;
-            font-style: italic;
         }
     }
 }

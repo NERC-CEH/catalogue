@@ -20,7 +20,10 @@ import org.springframework.ui.freemarker.FreeMarkerTemplateUtils;
 import uk.ac.ceh.gateway.catalogue.gemini.GeminiDocument;
 import uk.ac.ceh.gateway.catalogue.monitoring.MonitoringFacility;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.ContactUri;
+import uk.ac.ceh.gateway.catalogue.templateHelpers.CrsUri;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.FormatUri;
+import uk.ac.ceh.gateway.catalogue.templateHelpers.FrequencyUri;
+import uk.ac.ceh.gateway.catalogue.templateHelpers.Resolutions;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.FundingUri;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.JenaLookupService;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.KeywordUri;
@@ -70,7 +73,10 @@ class ProductionRecordsTurtleTest {
         configuration.setSharedVariable("fundingUri", new FundingUri(uriNormaliser));
         configuration.setSharedVariable("licenceUris", new LicenceUri());
         configuration.setSharedVariable("formatUris", new FormatUri());
+        configuration.setSharedVariable("frequencyUris", new FrequencyUri());
+        configuration.setSharedVariable("crsUris", new CrsUri());
         configuration.setSharedVariable("keywordUri", new KeywordUri(uriNormaliser, keywordVocabulary));
+        configuration.setSharedVariable("resolutions", new Resolutions(new CrsUri()));
 
         // Public JSON carries computed read-only fields (e.g. relCombinedGeometry) with no setter
         val mapper = new ObjectMapper().findAndRegisterModules().configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
@@ -103,16 +109,37 @@ class ProductionRecordsTurtleTest {
                 }
                 val turtle = FreeMarkerTemplateUtils.processTemplateIntoString(
                     configuration.getTemplate(template), document);
-                RDFDataMgr.read(model, new StringReader(turtle), "https://example.com/id/", Lang.TTL);
-                records++;
+                val recordModel = ModelFactory.createDefaultModel();
+                RDFDataMgr.read(recordModel, new StringReader(turtle), "https://example.com/id/", Lang.TTL);
+                val illTyped = illTypedLiterals(id, recordModel);
+                if (illTyped.isEmpty()) {
+                    model.add(recordModel);
+                    records++;
+                } else {
+                    failures.addAll(illTyped);
+                }
             } catch (Exception e) {
-                failures.add(id + ": " + e.getMessage());
+                failures.add(id + ": " + e.getClass().getSimpleName() + ": " + e.getMessage());
             }
         }
 
         report(model, records, skipped);
         assertThat("no records were read from PROD_RECORDS_DIR", records, greaterThan(0));
         assertThat(failures, empty());
+    }
+
+    /** Jena parses ill-typed literals without complaint; a datatype that rejects its lexical form is a failure. */
+    private static List<String> illTypedLiterals(String id, Model recordModel) {
+        val problems = new ArrayList<String>();
+        recordModel.listStatements().forEachRemaining(s -> {
+            if (s.getObject().isLiteral()) {
+                val lit = s.getObject().asLiteral();
+                if (lit.getDatatype() != null && !lit.getDatatype().isValid(lit.getLexicalForm())) {
+                    problems.add(id + ": ill-typed literal \"" + lit.getLexicalForm() + "\"^^" + lit.getDatatypeURI());
+                }
+            }
+        });
+        return problems;
     }
 
     private static String text(JsonNode json, String field) {
@@ -126,6 +153,12 @@ class ProductionRecordsTurtleTest {
         System.out.println("records: " + records);
         System.out.println("skipped: " + skipped);
         System.out.println("triples: " + model.size());
+        val subjects = model.listSubjects().toList().stream()
+            .filter(r -> r.isURIResource()).map(r -> r.getURI()).toList();
+        System.out.println("organisation nodes: " + subjects.stream()
+            .filter(u -> u.contains("/organisation_")).count());
+        System.out.println("record-scoped contact nodes: " + subjects.stream()
+            .filter(u -> u.matches(".*/[^/_]+_(a|c|pub|con|rh|cu|di|oc)\\d+$")).count());
         perPredicate.forEach((predicate, count) -> System.out.println("predicate " + predicate + " " + count));
     }
 }
