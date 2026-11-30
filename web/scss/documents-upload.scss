@@ -87,6 +87,11 @@
     }
 
     // The agreed file listing (dri-one #536)
+
+    .expected {
+        display:none; // temporarily hide
+    }
+
     .expected-files {
         .expected-path {
             overflow-wrap: anywhere;
