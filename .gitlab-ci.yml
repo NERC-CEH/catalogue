@@ -13,8 +13,13 @@ default:
 test_java:
   stage: test
   image: gradle:9.5.1-jdk25-alpine
-  except:
-    - tags
+  # Branch pipelines only, as with the old `except: tags` (CI_COMMIT_BRANCH is unset in tag and
+  # merge request pipelines; a bare `when: on_success` would start a second, merge request pipeline
+  # for every MR). Not on the weekly security schedule, which only rebuilds the image and scans.
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_BRANCH
   # PostgreSQL for JDBCMetricsServiceTest and EidcPostgresMetricsContextTest, which fail rather than skip
   # in CI without it. A service rather than Testcontainers (which those tests use locally): the job
   # container cannot reach ports Docker maps on the host, so Testcontainers cannot connect to anything
@@ -38,8 +43,13 @@ test_java:
 test_web:
   stage: test
   image: node:24-alpine
-  except:
-    - tags
+  # Branch pipelines only, as with the old `except: tags` (CI_COMMIT_BRANCH is unset in tag and
+  # merge request pipelines; a bare `when: on_success` would start a second, merge request pipeline
+  # for every MR). Not on the weekly security schedule, which only rebuilds the image and scans.
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_BRANCH
   script:
     # Alpine's chromium: Playwright's own builds need glibc (dri-one #532)
     - apk add --no-cache chromium
@@ -90,6 +100,33 @@ container_scanning:
       else
         echo "No vulnerabilities found"
       fi
+
+# Known vulnerabilities and misconfigurations in the source: Gradle (through java/gradle.lockfile),
+# npm and the Dockerfiles. Runs on every branch pipeline and on the "Weekly security scan" pipeline
+# schedule, which also rebuilds the image for container_scanning, so new CVEs are found in code nobody
+# has changed. Warns, without blocking, on fixable Critical findings; the full High and Critical list
+# is in the trivy-fs.json artefact. Pinned by digest: Trivy's own image tags were compromised in
+# March 2026.
+dependency_audit:
+  stage: scan
+  image:
+    name: aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+    entrypoint: [""]
+  needs: []
+  allow_failure: true
+  variables:
+    TRIVY_NO_PROGRESS: "true"
+  rules:
+    - if: $CI_COMMIT_BRANCH
+  script:
+    - trivy fs --scanners vuln,misconfig --severity HIGH,CRITICAL --format json --output trivy-fs.json .
+    - trivy fs --skip-db-update --skip-check-update --scanners vuln,misconfig --severity CRITICAL --ignore-unfixed
+      --exit-code 1 .
+  artifacts:
+    when: always
+    expire_in: 30 days
+    paths:
+      - trivy-fs.json
 
 build_application:
   stage: build
