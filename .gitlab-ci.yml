@@ -13,14 +13,13 @@ default:
 test_java:
   stage: test
   image: gradle:9.5.1-jdk25-alpine
-  # Not on tags (the build jobs handle those) or on the weekly security schedule, which only
-  # rebuilds the image and scans.
+  # Branch pipelines only, as with the old `except: tags` (CI_COMMIT_BRANCH is unset in tag and
+  # merge request pipelines; a bare `when: on_success` would start a second, merge request pipeline
+  # for every MR). Not on the weekly security schedule, which only rebuilds the image and scans.
   rules:
-    - if: $CI_COMMIT_TAG
-      when: never
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
-    - when: on_success
+    - if: $CI_COMMIT_BRANCH
   # PostgreSQL for JDBCMetricsServiceTest and EidcPostgresMetricsContextTest, which fail rather than skip
   # in CI without it. A service rather than Testcontainers (which those tests use locally): the job
   # container cannot reach ports Docker maps on the host, so Testcontainers cannot connect to anything
@@ -44,14 +43,13 @@ test_java:
 test_web:
   stage: test
   image: node:24-alpine
-  # Not on tags (the build jobs handle those) or on the weekly security schedule, which only
-  # rebuilds the image and scans.
+  # Branch pipelines only, as with the old `except: tags` (CI_COMMIT_BRANCH is unset in tag and
+  # merge request pipelines; a bare `when: on_success` would start a second, merge request pipeline
+  # for every MR). Not on the weekly security schedule, which only rebuilds the image and scans.
   rules:
-    - if: $CI_COMMIT_TAG
-      when: never
     - if: $CI_PIPELINE_SOURCE == "schedule"
       when: never
-    - when: on_success
+    - if: $CI_COMMIT_BRANCH
   script:
     # Alpine's chromium: Playwright's own builds need glibc (dri-one #532)
     - apk add --no-cache chromium
