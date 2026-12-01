@@ -17,6 +17,11 @@
     #metrics-report #docId:focus::placeholder { color: var(--bs-secondary-color); }
     /* While a search runs, the old results are dimmed so they are not mistaken for the new ones */
     #metrics-report #metrics-table[aria-busy="true"] { opacity: .5; transition: opacity .15s; }
+    /* Only the table scrolls sideways on a narrow screen, not the paging controls around it */
+    #metrics-results-container .dt-layout-table { overflow-x: auto; }
+    #metrics-report .form-check-input,
+    #metrics-report .form-check-label,
+    #metrics-report .form-select { cursor: pointer; }
   </style>
   <div id="metrics-report" class="container">
     <h1 class="my-5">${catalogue?upper_case} downloads and views</h1>
@@ -99,43 +104,41 @@
         </div>
       </div>
       <div class="row p-3">
-        <div class="d-grid gap-2 mx-auto col-md-3 col-sm-6 col-xs-12">
+        <div class="search-form d-grid gap-2 mx-auto col-md-3 col-sm-6 col-xs-12">
           <#-- MetricsReportForm.js shows the spinner and "Searching…" while a search runs -->
-          <button type="submit" id="metrics-submit" class="btn btn-primary">
+          <button type="submit" id="metrics-submit" class="btn btn-primary border-0">
             <span class="metrics-spinner spinner-border spinner-border-sm me-2 d-none" aria-hidden="true"></span>
-            <span class="metrics-submit-label">OK</span>
+            <span class="metrics-submit-label">Search</span>
           </button>
           <div id="metrics-status" class="visually-hidden" role="status" aria-live="polite"></div>
         </div>
       </div>
     </form>
 
-    <div id="metrics-results-container" class="container mt-5">
+    <div id="metrics-results-container" class="container my-3 mb-5">
       <h2 class="my-3">Results</h2>
-      <div class="table-responsive">
-        <table id="metrics-table" class="table table-bordered table-hover">
-          <thead>
-          <tr class="table-light">
-            <th class="text-nowrap">Document ID</th>
-            <th class="text-nowrap">Title</th>
-            <th class="text-nowrap">Type</th>
-            <th class="text-nowrap">Views</th>
-            <th class="text-nowrap">Downloads</th>
+      <table id="metrics-table" class="table table-bordered table-hover">
+        <thead>
+        <tr class="table-light">
+          <th class="text-nowrap">Document ID</th>
+          <th class="text-nowrap">Title</th>
+          <th class="text-nowrap">Type</th>
+          <th class="text-nowrap">Views</th>
+          <th class="text-nowrap">Downloads</th>
+        </tr>
+        </thead>
+        <tbody class="table-group-divider">
+        <#list metricsReport![] as record>
+          <tr>
+            <td class="text-nowrap">${record["document"]}</td>
+            <td>${record["docTitle"]}</td>
+            <td class="text-nowrap">${record["recordType"]}</td>
+            <td class="text-nowrap">${record["views"]}</td>
+            <td class="text-nowrap">${record["downloads"]}</td>
           </tr>
-          </thead>
-          <tbody class="table-group-divider">
-          <#list metricsReport![] as record>
-            <tr>
-              <td class="text-nowrap">${record["document"]}</td>
-              <td>${record["docTitle"]}</td>
-              <td class="text-nowrap">${record["recordType"]}</td>
-              <td class="text-nowrap">${record["views"]}</td>
-              <td class="text-nowrap">${record["downloads"]}</td>
-            </tr>
-          </#list>
-          </tbody>
-        </table>
-      </div>
+        </#list>
+        </tbody>
+      </table>
     </div>
   </div>
 </@skeleton.master>
