@@ -24,8 +24,13 @@ public class MetricsReportModel{
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public List<Map<String, String>> metricsReport;
 
-    public MetricsReportModel(String catalogue, List<Map<String, String>> metricsReport) {
+    /** The search the report was produced for, so the page's form shows it. Not sent as JSON. */
+    @JsonIgnore
+    public MetricsReportCriteria criteria;
+
+    public MetricsReportModel(String catalogue, MetricsReportCriteria criteria, List<Map<String, String>> metricsReport) {
         this.catalogue = catalogue;
+        this.criteria = criteria;
         this.metricsReport = metricsReport;
     }
 
