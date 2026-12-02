@@ -1,10 +1,10 @@
 <#import "../skeleton.ftlh" as skeleton>
 <#-- criteria is the search this report was produced for (the defaults on first load), so the form shows it.
-     novalidate: MetricsReportForm.js checks every field and shows each error under its field, the same way for all of them -->
+     novalidate: MetricsReportForm.js checks every field except select field, and shows each error under its field -->
 <#assign c = criteria>
 <#macro recordTypeCheckbox value id label>
   <div class="form-check">
-    <input class="form-check-input" type="checkbox" value="${value}" id="${id}" name="recordType"<#if c.recordType?seq_contains(value)> checked</#if> aria-describedby="recordTypeFeedback">
+    <input class="form-check-input" type="checkbox" value="${value}" id="${id}" name="recordType"<#if c.recordType?seq_contains(value)> checked</#if>>
     <label class="form-check-label" for="${id}">${label}</label>
   </div>
 </#macro>
@@ -44,7 +44,6 @@
             <@recordTypeCheckbox value="nonGeographicDataset" id="recordTypeNonGeographic" label="Dataset (non geographic)"/>
             <@recordTypeCheckbox value="model" id="recordTypeModel" label="Model"/>
             <@recordTypeCheckbox value="software" id="recordTypeSoftware" label="Software"/>
-            <div id="recordTypeFeedback" class="invalid-feedback"></div>
           </div>
         </div>
       </div>
@@ -72,13 +71,12 @@
       <div class="row p-3">
         <div class="col-md-6">
           <div class="form-floating">
-            <select id="orderBy" name="orderBy" class="form-select" aria-describedby="orderByFeedback">
+            <select id="orderBy" name="orderBy" class="form-select">
               <@option value="docId" label="Document ID" current=c.orderBy!""/>
               <@option value="downloads" label="Downloads" current=c.orderBy!""/>
               <@option value="views" label="Views" current=c.orderBy!""/>
             </select>
             <label for="orderBy">Order By</label>
-            <div id="orderByFeedback" class="invalid-feedback"></div>
           </div>
         </div>
         <div class="col-md-6">

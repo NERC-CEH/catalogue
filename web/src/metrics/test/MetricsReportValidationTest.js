@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import $ from 'jquery'
 import MetricsReportApp from '../src/MetricsReportApp'
 import MetricsReportForm, {
-  DATE_ORDER_ERROR, DOC_ID_ERROR, END_DATE_ERROR, ORDER_BY_ERROR, ORDERING_ERROR, RECORD_TYPE_ERROR,
+  DATE_ORDER_ERROR, DOC_ID_ERROR, END_DATE_ERROR, ORDERING_ERROR,
   START_DATE_ERROR, isValidDate, noOfRecordsError
 } from '../src/MetricsReportForm'
 
@@ -18,11 +18,9 @@ describe('MetricsReportForm validation', () => {
         <input name="docId" value=""><div id="docIdFeedback" class="invalid-feedback"></div>
         <input type="checkbox" name="recordType" value="dataset">
         <input type="checkbox" name="recordType" value="service">
-        <div id="recordTypeFeedback" class="invalid-feedback"></div>
         <input name="startDate" value="2025-12-01"><div id="startDateFeedback" class="invalid-feedback"></div>
         <input name="endDate" value="2026-12-01"><div id="endDateFeedback" class="invalid-feedback"></div>
         <select name="orderBy"><option value="docId">Document ID</option><option value="downloads" selected>Downloads</option><option value="title">Title</option></select>
-        <div id="orderByFeedback" class="invalid-feedback"></div>
         <select name="ordering"><option value="ascending">Ascending</option><option value="descending" selected>Descending</option><option value="up">Up</option></select>
         <div id="orderingFeedback" class="invalid-feedback"></div>
         <input name="noOfRecords" value="100" max="1000"><div id="noOfRecordsFeedback" class="invalid-feedback"></div>
@@ -100,22 +98,10 @@ describe('MetricsReportForm validation', () => {
     expect(model.fetch).toHaveBeenCalledTimes(1)
   })
 
-  it('rejects an unknown order', () => {
-    $('[name=orderBy]').val('title')
-    submit()
-    expectError('orderBy', ORDER_BY_ERROR)
-  })
-
   it('rejects an unknown ordering', () => {
     $('[name=ordering]').val('up')
     submit()
     expectError('ordering', ORDERING_ERROR)
-  })
-
-  it('rejects an unknown record type', () => {
-    $('[name=recordType][value=service]').prop('checked', true)
-    submit()
-    expectError('recordType', RECORD_TYPE_ERROR)
   })
 
   it.each(['0', '-5', '1.5', 'abc', '1001'])('rejects %s documents', bad => {

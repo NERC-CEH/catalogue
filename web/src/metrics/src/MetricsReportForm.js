@@ -9,17 +9,13 @@ export const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 /** The same range as the date inputs' min and max in metrics.ftlh. */
 export const MIN_DATE = '1000-01-01'
 export const MAX_DATE = '9999-12-31'
-export const ORDER_BY_VALUES = ['docId', 'downloads', 'views']
 export const ORDERING_VALUES = ['ascending', 'descending']
-export const RECORD_TYPES = ['dataset', 'nonGeographicDataset', 'model', 'software']
 
 export const DOC_ID_ERROR = 'Enter a valid document ID, e.g. dcfc2081-f42c-4238-93dd-2ce64438b3ea'
 export const START_DATE_ERROR = 'Enter a valid From date'
 export const END_DATE_ERROR = 'Enter a valid To date'
 export const DATE_ORDER_ERROR = 'Enter a To date that is on or after the From date'
-export const ORDER_BY_ERROR = 'Choose to order by Document ID, Downloads or Views'
 export const ORDERING_ERROR = 'Choose Ascending or Descending ordering'
-export const RECORD_TYPE_ERROR = 'Choose only Dataset, Dataset (non geographic), Model or Software'
 export const noOfRecordsError = max => `Enter a whole number of documents from 1 to ${max}`
 
 export const LOADING_LABEL = 'Searching…'
@@ -141,7 +137,7 @@ export default Backbone.View.extend({
     return (value && !isValidDate(value)) || this.browserRejects(name) ? DATE_ERRORS[name] : undefined
   },
 
-  /** Each field that breaks a rule, with its message. An empty field means "no filter". */
+  /** Field that breaks a rule, with its message. An empty field means "no filter". */
   validate () {
     const errors = {}
     const docId = this.fieldValue('docId')
@@ -157,12 +153,8 @@ export default Backbone.View.extend({
       errors.endDate = DATE_ORDER_ERROR
     }
 
-    const orderBy = this.fieldValue('orderBy')
-    if (orderBy && !ORDER_BY_VALUES.includes(orderBy)) errors.orderBy = ORDER_BY_ERROR
     const ordering = this.fieldValue('ordering')
     if (ordering && !ORDERING_VALUES.includes(ordering)) errors.ordering = ORDERING_ERROR
-
-    if (this.checkedRecordTypes().some(type => !RECORD_TYPES.includes(type))) errors.recordType = RECORD_TYPE_ERROR
 
     const noOfRecords = this.fieldValue('noOfRecords')
     const max = this.maxRecords()
@@ -266,9 +258,7 @@ export default Backbone.View.extend({
       [START_DATE_ERROR, 'startDate'],
       [END_DATE_ERROR, 'endDate'],
       [DATE_ORDER_ERROR, 'endDate'],
-      [ORDER_BY_ERROR, 'orderBy'],
       [ORDERING_ERROR, 'ordering'],
-      [RECORD_TYPE_ERROR, 'recordType'],
       [noOfRecordsError(this.maxRecords()), 'noOfRecords']
     ]
     const match = byMessage.find(([text]) => message.includes(text))

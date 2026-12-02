@@ -36,9 +36,7 @@ public class MetricsReportCriteria {
     public static final LocalDate MIN_DATE = LocalDate.of(1000, 1, 1);
     public static final LocalDate MAX_DATE = LocalDate.of(9999, 12, 31);
 
-    public static final Set<String> ORDER_BY_VALUES = Set.of("docId", "downloads", "views");
     public static final Set<String> ORDERING_VALUES = Set.of("ascending", "descending");
-    public static final Set<String> RECORD_TYPES = Set.of("dataset", "nonGeographicDataset", "model", "software");
 
     public static final String DEFAULT_ORDER_BY = "downloads";
     public static final String DEFAULT_ORDERING = "descending";
@@ -49,9 +47,7 @@ public class MetricsReportCriteria {
     static final String START_DATE_ERROR = "Enter a valid From date";
     static final String END_DATE_ERROR = "Enter a valid To date";
     static final String DATE_ORDER_ERROR = "Enter a To date that is on or after the From date";
-    static final String ORDER_BY_ERROR = "Choose to order by Document ID, Downloads or Views";
     static final String ORDERING_ERROR = "Choose Ascending or Descending ordering";
-    static final String RECORD_TYPE_ERROR = "Choose only Dataset, Dataset (non geographic), Model or Software";
     static final String NO_OF_RECORDS_ERROR =
         "Enter a whole number of documents from 1 to " + MetricsService.MAX_REPORT_LIMIT;
 
@@ -88,7 +84,7 @@ public class MetricsReportCriteria {
         return new MetricsReportCriteria(
             from,
             to,
-            oneOf(orderBy, ORDER_BY_VALUES, ORDER_BY_ERROR),
+            stripToNull(orderBy),
             oneOf(ordering, ORDERING_VALUES, ORDERING_ERROR),
             recordTypes(recordType),
             parseDocId(docId),
@@ -152,6 +148,10 @@ public class MetricsReportCriteria {
         return parsed;
     }
 
+    private static @Nullable String stripToNull(@Nullable String value) {
+        return isBlank(value) ? null : value.strip();
+    }
+
     private static @Nullable String oneOf(@Nullable String value, Set<String> allowed, String error) {
         if (isBlank(value)) {
             return null;
@@ -167,11 +167,7 @@ public class MetricsReportCriteria {
         if (recordType == null) {
             return List.of();
         }
-        List<String> types = recordType.stream().filter(t -> !isBlank(t)).map(String::strip).distinct().toList();
-        if (!RECORD_TYPES.containsAll(types)) {
-            throw badRequest(RECORD_TYPE_ERROR);
-        }
-        return types;
+        return recordType.stream().filter(t -> !isBlank(t)).map(String::strip).distinct().toList();
     }
 
     /** The document ID in canonical (lower-case) form, or null if none was given. */

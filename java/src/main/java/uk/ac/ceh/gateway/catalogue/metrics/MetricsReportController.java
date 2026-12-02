@@ -22,8 +22,9 @@ import java.util.stream.Stream;
  *
  * <p>A request with no search parameters at all (the page's first load) searches the
  * {@linkplain MetricsReportCriteria#defaults defaults}: the last year, most downloaded first, as the
- * form shows. Otherwise every parameter is validated by {@link MetricsReportCriteria#parse}, and one
- * that breaks a rule is rejected with 400 Bad Request, with the same message the report form shows.</p>
+ * form shows. Otherwise the parameters are validated by {@link MetricsReportCriteria#parse} (all but
+ * select field), and one that breaks a rule is rejected with 400 Bad Request,
+ * with the same message the report form shows.</p>
  */
 @Profile("metrics")
 @RestController
