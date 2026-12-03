@@ -115,11 +115,10 @@ class EidcApplicationContextTest {
 
     /**
      * {@code _metrics.ftlh} reads view and download counts while a record page renders, and those reads
-     * are {@code @Cacheable} because uncached they query a SQLite database on a CIFS mount — seconds per
-     * call, which pinned almost the whole Tomcat pool in production. The caching only applies if the
-     * instance handed to FreeMarker is the proxy rather than the raw bean, and FreeMarker receives it by
-     * injection, so proving the injected bean is proxied proves the render path is covered.
-     */
+     * are {@code @Cacheable} so that each render does not query the metrics database twice. The caching
+     * only applies if the instance handed to FreeMarker is the proxy rather than the raw bean, and
+     * FreeMarker receives it by injection, so proving the injected bean is proxied proves the render
+     * path is covered.     */
     @Test
     @DisplayName("Metrics counts are read through a caching proxy, not the raw bean")
     void metricsCountsAreCached() {

@@ -8,18 +8,16 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.TestPropertySource;
-import org.sqlite.SQLiteDataSource;
 
 import javax.sql.DataSource;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.hamcrest.Matchers.is;
-import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.startsWith;
 
 /**
- * The PostgreSQL branch of {@link MetricsDatabaseConfig}.
+ * {@link MetricsDatabaseConfig}: the PostgreSQL metrics pool.
  */
 @SpringBootTest(classes = {
     MetricsDatabaseConfigPostgresTest.EnableBinding.class,
@@ -27,7 +25,6 @@ import static org.hamcrest.Matchers.startsWith;
 })
 @ActiveProfiles("metrics")
 @TestPropertySource(properties = {
-    "metrics.database.engine=postgres",
     "spring.datasource.url=jdbc:postgresql://localhost:5432/catalogue",
     "spring.datasource.username=catalogue",
     "spring.datasource.password=catalogue"
@@ -42,19 +39,11 @@ class MetricsDatabaseConfigPostgresTest {
 
     @Test
     void postgresEngineCreatesHikariDataSource() {
-        //given/when the metrics profile is active with the postgres engine
+        //given/when the metrics profile is active
 
         //then the datasource is a HikariCP pool, and not an embedded fallback
         assertThat(dataSource, instanceOf(HikariDataSource.class));
         assertThat(((HikariDataSource) dataSource).getJdbcUrl(), startsWith("jdbc:postgresql:"));
-    }
-
-    @Test
-    void sqliteEngineIsNotActivatedAlongsidePostgres() {
-        //given/when the engine is postgres
-
-        //then the SQLite branch contributed nothing
-        assertThat(dataSource, is(not(instanceOf(SQLiteDataSource.class))));
     }
 
     @Test
@@ -94,7 +83,7 @@ class MetricsDatabaseConfigPostgresTest {
     void aMissingUrlFailsLoudly() {
         for (String url : new String[]{null, "", "  ", "${CATALOGUE_DATASOURCE_URL}"}) {
             org.junit.jupiter.api.Assertions.assertThrows(IllegalStateException.class,
-                () -> MetricsDatabaseConfig.PostgresMetricsDatabase.requireUrl(url), String.valueOf(url));
+                () -> MetricsDatabaseConfig.requireUrl(url), String.valueOf(url));
         }
     }
 }

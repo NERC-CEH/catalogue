@@ -13,7 +13,6 @@ import org.flywaydb.core.api.exception.FlywayValidateException;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.ApplicationListener;
@@ -47,10 +46,9 @@ import java.sql.SQLException;
 
 /**
  * Counts views and downloads in memory and writes them hourly to the {@code metrics} schema of the
- * PostgreSQL {@code catalogue} database ({@code metrics.database.engine=postgres}).
+ * PostgreSQL {@code catalogue} database.
  */
 @Profile("metrics")
-@ConditionalOnProperty(name = "metrics.database.engine", havingValue = "postgres")
 @Slf4j
 @Service
 public class JDBCMetricsService implements MetricsService, ApplicationListener<ApplicationReadyEvent> {

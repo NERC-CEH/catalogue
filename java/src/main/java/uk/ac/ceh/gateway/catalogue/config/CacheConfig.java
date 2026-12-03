@@ -70,9 +70,9 @@ public class CacheConfig implements CachingConfigurer {
         cacheManager.registerCustomCache(CachedDataRepository.DOC_REVISION_CACHE,
             expireAfterWrite(6000, Duration.ofHours(6)).build());
 
-        // View/download totals, read from _metrics.ftlh while a record page renders. Without this the
-        // render path issues two queries against a SQLite database on a CIFS mount, which measured at
-        // seconds apiece and pinned almost the whole Tomcat pool inside NativeDB.step.
+        // View/download totals, read from _metrics.ftlh while a record page renders. Without this every
+        // render issues two metrics database queries, which under load would hold Tomcat threads and
+        // metrics pool connections for counts that change at most hourly.
         //
         // Unlike the datastore caches above, staleness here is harmless: JDBCMetricsService.syncDB only
         // writes hourly, so a total cannot change faster than that, and a marginally old view count on a

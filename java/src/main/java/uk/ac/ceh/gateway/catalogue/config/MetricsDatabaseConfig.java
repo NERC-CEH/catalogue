@@ -2,21 +2,16 @@ package uk.ac.ceh.gateway.catalogue.config;
 
 import com.zaxxer.hikari.HikariDataSource;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
-import org.sqlite.SQLiteConfig;
-import org.sqlite.SQLiteDataSource;
 
 import javax.sql.DataSource;
 
 /**
- * The metrics {@link DataSource}, selected by {@code metrics.database.engine} ({@code sqlite}, the
- * default, or {@code postgres}).
+ * The metrics {@link DataSource}: a HikariCP pool on the PostgreSQL {@code catalogue} database.
  *
  * <p><strong>Why the PostgreSQL pool is built by hand.</strong> {@code DataSourceAutoConfiguration} is
  * excluded globally on {@code CatalogueApplication}. Left enabled, every context without the
@@ -27,7 +22,7 @@ import javax.sql.DataSource;
  * <p><strong>Why the exclusion cannot be undone here.</strong> An application-wide exclude wins over a
  * profile-scoped re-import: {@code @ImportAutoConfiguration(DataSourceAutoConfiguration.class)} on a
  * {@code @Profile("metrics")} class is filtered out by the same exclusion and silently contributes
- * nothing. So the postgres branch builds the Hikari pool itself, through the same
+ * nothing. So this class builds the Hikari pool itself, through the same
  * {@link DataSourceProperties} and {@code DataSourceBuilder} the auto-configuration would use, which is
  * why {@code spring.datasource.*} and {@code spring.datasource.hikari.*} still bind as normal (see
  * {@code application-metrics.properties}).</p>
@@ -41,58 +36,31 @@ import javax.sql.DataSource;
 @Profile("metrics")
 public class MetricsDatabaseConfig {
 
-    /**
-     * SQLite: the default engine, and the current production behaviour.
-     */
-    @ConditionalOnProperty(name = "metrics.database.engine", havingValue = "sqlite", matchIfMissing = true)
-    static class SqliteMetricsDatabase {
+    @Bean
+    @ConfigurationProperties("spring.datasource")
+    public DataSourceProperties dataSourceProperties() {
+        return new DataSourceProperties();
+    }
 
-        @Bean
-        public DataSource dataSource(
-            @Value("${metrics.database.url}") String url,
-            @Value("${metrics.database.busy-timeout-millis}") int busyTimeoutMillis
-        ) {
-            log.info("Connecting to SQLite Database: {} (busy timeout {}ms)", url, busyTimeoutMillis);
-            SQLiteConfig config = new SQLiteConfig();
-            config.setBusyTimeout(busyTimeoutMillis);
-            SQLiteDataSource dataSource = new SQLiteDataSource(config);
-            dataSource.setUrl(url);
-            return dataSource;
-        }
+    @Bean
+    @ConfigurationProperties("spring.datasource.hikari")
+    public DataSource dataSource(DataSourceProperties properties) {
+        requireUrl(properties.getUrl());
+        log.info("Connecting to PostgreSQL metrics database: {}", properties.getUrl());
+        return properties.initializeDataSourceBuilder()
+            .type(HikariDataSource.class)
+            .build();
     }
 
     /**
-     * PostgreSQL, pooled with HikariCP.
+     * Fail loudly on a missing CATALOGUE_DATASOURCE_URL. Without this, an environment still setting
+     * the old variable names gets an unresolved placeholder as its URL, and JDBCMetricsService would
+     * only log a WARN and retry forever.
      */
-    @ConditionalOnProperty(name = "metrics.database.engine", havingValue = "postgres")
-    static class PostgresMetricsDatabase {
-
-        @Bean
-        @ConfigurationProperties("spring.datasource")
-        public DataSourceProperties dataSourceProperties() {
-            return new DataSourceProperties();
-        }
-
-        @Bean
-        @ConfigurationProperties("spring.datasource.hikari")
-        public DataSource dataSource(DataSourceProperties properties) {
-            requireUrl(properties.getUrl());
-            log.info("Connecting to PostgreSQL metrics database: {}", properties.getUrl());
-            return properties.initializeDataSourceBuilder()
-                .type(HikariDataSource.class)
-                .build();
-        }
-
-        /**
-         * Fail loudly on a missing CATALOGUE_DATASOURCE_URL. Without this, an environment still setting
-         * the old variable names gets an unresolved placeholder as its URL, and JDBCMetricsService would
-         * only log a WARN and retry forever.
-         */
-        static void requireUrl(String url) {
-            if (url == null || url.isBlank() || url.contains("${")) {
-                throw new IllegalStateException("metrics.database.engine=postgres but spring.datasource.url is not set; "
-                    + "set CATALOGUE_DATASOURCE_URL (and CATALOGUE_DATASOURCE_USERNAME/_PASSWORD)");
-            }
+    static void requireUrl(String url) {
+        if (url == null || url.isBlank() || url.contains("${")) {
+            throw new IllegalStateException("The metrics profile is active but spring.datasource.url is not set; "
+                + "set CATALOGUE_DATASOURCE_URL (and CATALOGUE_DATASOURCE_USERNAME/_PASSWORD)");
         }
     }
 }
