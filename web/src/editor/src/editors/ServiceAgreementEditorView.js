@@ -246,7 +246,7 @@ export default EditorView.extend({
           model: this.model,
           labels: 'fileNamingConvention',
           label: 'Naming convention',
-           text: `<p>If you have lots of files, you can provide a naming convention here instead of listing all of the files.  For example:</p>
+          text: `<p>If you have lots of files, you can provide a naming convention here instead of listing all of the files.  For example:</p>
 <blockquote>202 files named REGCODE_data_YYYYMM.csv, where REGCODE is a region code, YYYY is the year of collection and MM is the month of collection</blockquote>\
 <p>If possible, please also include an indication of file size(s)</p>\
 `
