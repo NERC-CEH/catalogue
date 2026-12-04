@@ -28,6 +28,17 @@ public class MetricsReportModel{
     @JsonIgnore
     public MetricsReportCriteria criteria;
 
+    /**
+     * The page was asked for with no search parameters, so its form shows the page's own defaults
+     * (set in metrics.ftlh) rather than criteria. Not sent as JSON.
+     */
+    @JsonIgnore
+    public boolean firstLoad;
+
+    /** Today (UTC), yyyy-MM-dd, for the page's default date range. Not sent as JSON. */
+    @JsonIgnore
+    public String today;
+
     public MetricsReportModel(String catalogue, MetricsReportCriteria criteria, List<Map<String, String>> metricsReport) {
         this.catalogue = catalogue;
         this.criteria = criteria;

@@ -71,6 +71,7 @@ export const PAGE_LENGTHS = [10, 25, 50, 100]
  */
 export const MAX_PAGES = Math.ceil(DEFAULT_MAX_RECORDS / Math.min(...PAGE_LENGTHS))
 export const NO_RECORDS = 'No records match these filters.'
+export const LOADING_RECORDS = 'Loading results…'
 
 const COLUMNS = ['document', 'docTitle', 'recordType', 'views', 'downloads']
 
@@ -140,6 +141,7 @@ export default Backbone.View.extend({
     // The paging links are not real links: DataTables changes the page, the browser must not follow "#"
     this.$el.closest('.dt-container').on('click', '.dt-paging a.page-link', event => event.preventDefault())
 
+    this.listenTo(this.model, 'request', this.renderLoading)
     this.listenTo(this.model, 'sync', this.render)
     // A failed report replaces the old rows, which no longer match the filters (dri-one #461)
     this.listenTo(this.model, 'error', this.renderError)
@@ -153,6 +155,20 @@ export default Backbone.View.extend({
     }
     // draw() with no argument goes back to page 1, so a new search never opens on a page it no longer has
     this.dataTable.clear().rows.add(report).draw()
+    return this
+  },
+
+  /**
+   * While the first report (or any after an empty one) is fetched, says so instead of "No records
+   * match", which would be wrong. A table that has rows keeps them, dimmed, until the new ones come.
+   */
+  renderLoading () {
+    if (this.dataTable.rows().count() > 0) return this
+    this.dataTable.clear().draw()
+    this.$('tbody').empty().append($('<tr>').append(
+      $(`<td colspan="${COLUMNS.length}" class="text-center text-body-secondary">`).append(
+        '<span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>',
+        document.createTextNode(LOADING_RECORDS))))
     return this
   },
 

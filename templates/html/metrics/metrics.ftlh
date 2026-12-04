@@ -1,7 +1,55 @@
 <#import "../skeleton.ftlh" as skeleton>
-<#-- criteria is the search this report was produced for (the defaults on first load), so the form shows it.
-     novalidate: MetricsReportForm.js checks every field except select field, and shows each error under its field -->
-<#assign c = criteria>
+<#--
+  This page's defaults: what the form shows, and so what is searched, when the page is opened with
+  no search in its URL. Change them here; they are independent of the server's defaults
+  (MetricsReportCriteria.defaults), which only apply to a report request with no parameters.
+    years       the From date is this many years before today; 0 for no From date
+    recordType  the types ticked, e.g. ["dataset", "model"]; [] for all types
+    noOfRecords from 1 to the maximum (maxReportLimit)
+-->
+<#assign pageDefaults = {
+  "years": 1,
+  "orderBy": "downloads",
+  "ordering": "descending",
+  "recordType": [],
+  "docId": "",
+  "noOfRecords": 100
+}>
+<#-- yyyy-MM-dd, the given number of years before date; 29 February becomes the 28th in a non-leap year -->
+<#function yearsBefore date years>
+  <#local year = date[0..3]?number - years>
+  <#local monthDay = date[4..]>
+  <#if monthDay == "-02-29" && !(year % 4 == 0 && (year % 100 != 0 || year % 400 == 0))>
+    <#local monthDay = "-02-28">
+  </#if>
+  <#return year?c + monthDay>
+</#function>
+<#--
+  c is what the form shows: the page's defaults on first load, otherwise the search in the URL.
+  Once the page has loaded, MetricsReportForm.js searches for exactly what the form shows.
+  novalidate: MetricsReportForm.js checks every field except select field, and shows each error under its field
+-->
+<#if firstLoad>
+  <#assign c = {
+    "startDateValue": (pageDefaults.years > 0)?then(yearsBefore(today, pageDefaults.years), ""),
+    "endDateValue": today,
+    "orderBy": pageDefaults.orderBy,
+    "ordering": pageDefaults.ordering,
+    "recordType": pageDefaults.recordType,
+    "docId": pageDefaults.docId,
+    "noOfRecords": pageDefaults.noOfRecords
+  }>
+<#else>
+  <#assign c = {
+    "startDateValue": criteria.startDateValue,
+    "endDateValue": criteria.endDateValue,
+    "orderBy": criteria.orderBy!"",
+    "ordering": criteria.ordering!"",
+    "recordType": criteria.recordType,
+    "docId": criteria.docId!"",
+    "noOfRecords": criteria.noOfRecords
+  }>
+</#if>
 <#macro recordTypeCheckbox value id label>
   <div class="form-check">
     <input class="form-check-input" type="checkbox" value="${value}" id="${id}" name="recordType"<#if c.recordType?seq_contains(value)> checked</#if>>
@@ -52,7 +100,7 @@
           <div class="form-floating">
             <#-- max has a 4-digit year, so the browser's date field does not take a 5- or 6-digit year -->
             <input type="date" id="startDate" name="startDate" class="form-control" value="${c.startDateValue}"
-                   min="${c.minDateValue}" max="${c.maxDateValue}"
+                   min="${criteria.minDateValue}" max="${criteria.maxDateValue}"
                    aria-describedby="startDateFeedback"/>
             <label for="startDate">From</label>
             <div id="startDateFeedback" class="invalid-feedback"></div>
@@ -61,7 +109,7 @@
         <div class="col-md-6">
           <div class="form-floating">
             <input type="date" id="endDate" name="endDate" class="form-control" value="${c.endDateValue}"
-                   min="${c.minDateValue}" max="${c.maxDateValue}"
+                   min="${criteria.minDateValue}" max="${criteria.maxDateValue}"
                    aria-describedby="endDateFeedback"/>
             <label for="endDate">To</label>
             <div id="endDateFeedback" class="invalid-feedback"></div>
@@ -125,16 +173,8 @@
           <th class="text-nowrap">Downloads</th>
         </tr>
         </thead>
+        <#-- Filled in by MetricsReportResults.js once the page has loaded and searched -->
         <tbody class="table-group-divider">
-        <#list metricsReport![] as record>
-          <tr>
-            <td class="text-nowrap">${record["document"]}</td>
-            <td>${record["docTitle"]}</td>
-            <td class="text-nowrap">${record["recordType"]}</td>
-            <td class="text-nowrap">${record["views"]}</td>
-            <td class="text-nowrap">${record["downloads"]}</td>
-          </tr>
-        </#list>
         </tbody>
       </table>
     </div>

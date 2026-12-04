@@ -171,6 +171,15 @@ export default Backbone.View.extend({
 
   onSubmit (event) {
     event.preventDefault()
+    this.search()
+  },
+
+  /**
+   * Searches for what the form shows, as OK does. Also used for the first search when the page
+   * loads, so that search and OK put the same criteria in the URL: the page's link then matches
+   * the results, and loading the page and pressing OK give the same link.
+   */
+  search () {
     // A search is already running: OK is disabled, but Enter in a field can still submit
     if (this.pending > 0) return
     this.clearAllErrors()

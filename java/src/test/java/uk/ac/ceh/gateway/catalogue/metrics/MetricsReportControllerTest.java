@@ -81,9 +81,37 @@ class MetricsReportControllerTest extends AbstractMvcTest {
         givenDefaultCatalogue();
         String testCatalogue = "testCatalogue";
 
-        mvc.perform(get("/{catalogue}/metrics", testCatalogue))
+        mvc.perform(get("/{catalogue}/metrics", testCatalogue).accept(MediaType.TEXT_HTML))
             .andExpect(status().isOk())
             .andExpect(content().contentType(MediaType.TEXT_HTML_VALUE));
+    }
+
+    @Test
+    @SneakyThrows
+    @DisplayName("The page is sent without running the report, which it fetches as JSON once loaded")
+    void pageDoesNotRunTheReport() {
+        givenDefaultCatalogue();
+
+        mvc.perform(get("/{catalogue}/metrics", "testCatalogue").accept(MediaType.TEXT_HTML))
+            .andExpect(status().isOk());
+
+        verify(metricsService, never()).getMetricsReport(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @SneakyThrows
+    @DisplayName("On first load the form shows the page's own defaults (metrics.ftlh), which the page then searches")
+    void firstLoadFormShowsThePageDefaults() {
+        givenDefaultCatalogue();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+
+        mvc.perform(get("/{catalogue}/metrics", "testCatalogue").accept(MediaType.TEXT_HTML))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("value=\"" + today.minusYears(1) + "\"")))
+            .andExpect(content().string(containsString("value=\"" + today + "\"")))
+            .andExpect(content().string(containsString("value=\"downloads\" selected")))
+            .andExpect(content().string(containsString("value=\"descending\" selected")))
+            .andExpect(content().string(containsString("value=\"100\"")));
     }
 
     @Test
@@ -97,7 +125,7 @@ class MetricsReportControllerTest extends AbstractMvcTest {
         mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
                 .param("startDate", "2026-10-01")
                 .param("endDate", "2026-10-13")
-                .accept(MediaType.TEXT_HTML))
+                .accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk());
 
         verify(metricsService).getMetricsReport(
@@ -228,7 +256,7 @@ class MetricsReportControllerTest extends AbstractMvcTest {
         givenDefaultCatalogue();
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
 
-        mvc.perform(get("/{catalogue}/metrics", "testCatalogue").accept(MediaType.TEXT_HTML))
+        mvc.perform(get("/{catalogue}/metrics", "testCatalogue").accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk());
 
         verify(metricsService).getMetricsReport(
@@ -264,7 +292,7 @@ class MetricsReportControllerTest extends AbstractMvcTest {
 
         mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
                 .param("noOfRecords", "")
-                .accept(MediaType.TEXT_HTML))
+                .accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk());
 
         verify(metricsService).getMetricsReport(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
@@ -279,7 +307,7 @@ class MetricsReportControllerTest extends AbstractMvcTest {
 
         mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
                 .param("noOfRecords", String.valueOf(MetricsService.MAX_REPORT_LIMIT))
-                .accept(MediaType.TEXT_HTML))
+                .accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk());
 
         verify(metricsService).getMetricsReport(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
@@ -372,7 +400,7 @@ class MetricsReportControllerTest extends AbstractMvcTest {
 
         mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
                 .param("docId", " ABCD0001-0000-4000-8000-000000000001 ")
-                .accept(MediaType.TEXT_HTML))
+                .accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk());
 
         verify(metricsService).getMetricsReport(isNull(), isNull(), isNull(), isNull(), isNull(),
@@ -414,7 +442,7 @@ class MetricsReportControllerTest extends AbstractMvcTest {
 
         mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
                 .param("docId", "   ")
-                .accept(MediaType.TEXT_HTML))
+                .accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk());
 
         verify(metricsService).getMetricsReport(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
