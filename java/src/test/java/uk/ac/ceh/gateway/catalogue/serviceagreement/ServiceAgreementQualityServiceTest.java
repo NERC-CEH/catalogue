@@ -24,6 +24,8 @@ import uk.ac.ceh.gateway.catalogue.quality.Results;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.List;
+import org.hamcrest.Matcher;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
@@ -230,6 +232,166 @@ public class ServiceAgreementQualityServiceTest {
 
         //then
         assertThat(actual, not(empty()));
+    }
+
+    private List<MetadataCheck> checkFilesJson(String json) {
+        return this.service.checkFiles(JsonPath.parse(json, this.config));
+    }
+
+    private static Matcher<Iterable<? super MetadataCheck>> hasCheck(String message, Results.Severity severity) {
+        return hasItem(allOf(
+            hasProperty("test", equalTo(message)),
+            hasProperty("severity", equalTo(severity))
+        ));
+    }
+
+    private static String fileJson(String name) {
+        return "{\"fileNumber\": \"1\", \"files\": [{\"name\": \"" + name + "\", \"format\": \"csv\", \"size\": \"1mb\"}]}";
+    }
+
+    private static String groupJson(String group) {
+        return "{\"fileNumber\": \"2\", \"fileGroups\": [" + group + "]}";
+    }
+
+    private static final String NAME_ERROR = "File 1 name should only consist of alphanumeric characters, underscores, dots, hyphens and / between folders";
+
+    private static String bytesFileJson(String fields) {
+        return "{\"fileNumber\": \"1\", \"files\": [{\"name\": \"a.csv\", \"format\": \"csv\"" + fields + "}]}";
+    }
+
+    @Test
+    public void fileWithBytesHasNoMissingSizeError() {
+        assertThat(checkFilesJson(bytesFileJson(", \"bytes\": 1048576")), empty());
+    }
+
+    @Test
+    public void fileWithNeitherBytesNorSizeIsAnError() {
+        assertThat(checkFilesJson(bytesFileJson("")), hasCheck("File 1 size is missing", ERROR));
+    }
+
+    @Test
+    public void fileBytesMustBePositive() {
+        for (val bytes : List.of("0", "-5")) {
+            assertThat(checkFilesJson(bytesFileJson(", \"bytes\": " + bytes)), hasCheck("File 1 size must be more than 0", WARNING));
+        }
+    }
+
+    @Test
+    public void groupWithoutSizesGetsWarnings() {
+        val actual = checkFilesJson(groupJson("{\"pattern\": \"a*.csv\", \"count\": 2}"));
+        assertThat(actual, hasCheck("File group 1 size of each file is missing", WARNING));
+        assertThat(actual, hasCheck("File group 1 total size is missing", WARNING));
+    }
+
+    @Test
+    public void groupBytesSatisfyTheSizeWarnings() {
+        val actual = checkFilesJson(groupJson("{\"pattern\": \"a*.csv\", \"count\": 2, \"minBytes\": 10, \"maxBytes\": 20, \"totalBytes\": 30}"));
+        assertThat(actual, empty());
+    }
+
+    @Test
+    public void groupLegacySizeSatisfiesTheSizeWarnings() {
+        val actual = checkFilesJson(groupJson("{\"pattern\": \"a*.csv\", \"count\": 2, \"size\": \"1 MB\"}"));
+        assertThat(actual, empty());
+    }
+
+    @Test
+    public void groupBytesThePageNeverProducesAreWarnings() {
+        val inverted = checkFilesJson(groupJson("{\"pattern\": \"a*\", \"count\": 2, \"minBytes\": 20, \"maxBytes\": 10, \"totalBytes\": 30}"));
+        assertThat(inverted, hasCheck("File group 1 smallest file size is larger than the largest", WARNING));
+        val small = checkFilesJson(groupJson("{\"pattern\": \"a*\", \"count\": 2, \"minBytes\": 10, \"maxBytes\": 20, \"totalBytes\": 19}"));
+        assertThat(small, hasCheck("File group 1 total size is smaller than its largest file", WARNING));
+        val nonPositive = checkFilesJson(groupJson("{\"pattern\": \"a*\", \"count\": 2, \"minBytes\": 0, \"maxBytes\": -1, \"totalBytes\": 0}"));
+        assertThat(nonPositive, hasCheck("File group 1 smallest file size must be more than 0", WARNING));
+        assertThat(nonPositive, hasCheck("File group 1 largest file size must be more than 0", WARNING));
+        assertThat(nonPositive, hasCheck("File group 1 total size must be more than 0", WARNING));
+    }
+
+    @Test
+    public void fileNameMayIncludeFolders() {
+        assertThat(checkFilesJson(fileJson("site1/2024.csv")), empty());
+    }
+
+    @Test
+    public void fileNameRejectsBadPaths() {
+        for (val name : List.of("/a.csv", "a/", "a//b.csv", "../a.csv", "a/./b.csv", "a b.csv")) {
+            assertThat(name, checkFilesJson(fileJson(name)), hasCheck(NAME_ERROR, ERROR));
+        }
+    }
+
+    @Test
+    public void fileGroupsSatisfyTheFileDescription() {
+        val actual = checkFilesJson(groupJson("{\"pattern\": \"a_*.csv\", \"count\": 2, \"format\": \"csv\", \"size\": \"1mb\"}"));
+        assertThat(actual, not(hasItem(hasProperty("test", startsWith("You must describe the files")))));
+        assertThat(actual, empty());
+    }
+
+    @Test
+    public void noFilesGroupsOrConventionIsAnError() {
+        assertThat(checkFilesJson("{\"fileNumber\": \"2\"}"), hasCheck(
+            "You must describe the files to be deposited (a list of files, file groups and/or a naming convention)", ERROR));
+    }
+
+    @Test
+    public void fileGroupNeedsPatternAndCount() {
+        assertThat(checkFilesJson(groupJson("{\"count\": 2}")), hasCheck("File group 1 pattern is missing", ERROR));
+        assertThat(checkFilesJson(groupJson("{\"pattern\": \"a*.csv\"}")), hasCheck("File group 1 number of files is missing", ERROR));
+    }
+
+    @Test
+    public void fileGroupPatternMayUseWildcards() {
+        val bad = "File group 1 pattern should only consist of alphanumeric characters, underscores, dots, hyphens, * and ? with / between folders";
+        assertThat(checkFilesJson(groupJson("{\"pattern\": \"site*/CP_??.csv\", \"count\": 2}")), not(hasCheck(bad, ERROR)));
+        assertThat(checkFilesJson(groupJson("{\"pattern\": \"site*/../x\", \"count\": 2}")), hasCheck(bad, ERROR));
+    }
+
+    @Test
+    public void fileNumberDiffersFromListing() {
+        val group = "\"fileGroups\": [{\"pattern\": \"a*.csv\", \"count\": 2, \"size\": \"1mb\"}]";
+        val files = "\"files\": [{\"name\": \"a.csv\", \"format\": \"csv\", \"size\": \"1mb\"}, {\"name\": \"b.csv\", \"format\": \"csv\", \"size\": \"1mb\"}]";
+        val warning = "Number of files to be deposited (5) differs from the files and file groups listed (4)";
+        assertThat(checkFilesJson("{\"fileNumber\": \"5\", " + files + ", " + group + "}"), hasCheck(warning, WARNING));
+        assertThat(checkFilesJson("{\"fileNumber\": \"4\", " + files + ", " + group + "}"), empty());
+        assertThat(checkFilesJson("{\"fileNumber\": \"about 200\", " + files + ", " + group + "}"),
+            not(hasItem(hasProperty("test", startsWith("Number of files to be deposited (")))));
+    }
+
+    @Test
+    public void fileNumberMismatchSkippedWithNamingConvention() {
+        val json = "{\"fileNumber\": \"200\", \"fileNamingConvention\": \"200 files CP_*.csv\", "
+            + "\"files\": [{\"name\": \"a.csv\", \"format\": \"csv\", \"size\": \"1mb\"}, {\"name\": \"b.csv\", \"format\": \"csv\", \"size\": \"1mb\"}]}";
+        assertThat(checkFilesJson(json), not(hasItem(hasProperty("test", startsWith("Number of files to be deposited (")))));
+    }
+
+    private static final String CONVENTION_WARNING =
+        "The files are described by a previous naming convention; describe them as file groups so uploads can be checked";
+
+    // Depositors may describe files in prose as they always have (the convention is no longer "previous"), so a
+    // convention on its own is a complete description and draws no check
+    @Test
+    public void namingConventionOnItsOwnIsNotWarned() {
+        val conventionOnly = "{\"fileNumber\": \"200\", \"fileNamingConvention\": \"200 files CP_<site>.csv\"}";
+        assertThat(checkFilesJson(conventionOnly), empty());
+    }
+
+    @Test
+    public void namingConventionWithFileGroupsIsNotWarned() {
+        val json = "{\"fileNumber\": \"2\", \"fileNamingConvention\": \"CP_<site>.csv\", "
+            + "\"fileGroups\": [{\"pattern\": \"CP_*.csv\", \"count\": 2, \"size\": \"1mb\"}]}";
+        assertThat(checkFilesJson(json), not(hasCheck(CONVENTION_WARNING, WARNING)));
+    }
+
+    @Test
+    public void noNamingConventionIsNotWarned() {
+        assertThat(checkFilesJson(fileJson("a.csv")), not(hasCheck(CONVENTION_WARNING, WARNING)));
+        assertThat(checkFilesJson("{\"fileNumber\": \"1\", \"fileNamingConvention\": \"  \", "
+            + "\"files\": [{\"name\": \"a.csv\", \"format\": \"csv\", \"size\": \"1mb\"}]}"), not(hasCheck(CONVENTION_WARNING, WARNING)));
+    }
+
+    @Test
+    public void oversizedNumbersAreTreatedAsNonNumeric() {
+        val json = "{\"fileNumber\": \"99999999999\", \"fileGroups\": [{\"pattern\": \"a*.csv\", \"count\": \"99999999999\", \"size\": \"1mb\"}]}";
+        assertThat(checkFilesJson(json), empty());
     }
 
     @Test

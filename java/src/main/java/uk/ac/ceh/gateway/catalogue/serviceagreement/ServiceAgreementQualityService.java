@@ -24,6 +24,7 @@ import java.util.stream.Collectors;
 
 import static java.lang.String.format;
 import static uk.ac.ceh.gateway.catalogue.quality.Results.Severity.ERROR;
+import static uk.ac.ceh.gateway.catalogue.quality.Results.Severity.WARNING;
 import static uk.ac.ceh.gateway.catalogue.quality.Results.Severity.INFO;
 import static uk.ac.ceh.gateway.catalogue.serviceagreement.GitRepoServiceAgreementService.FOLDER;
 
@@ -39,6 +40,9 @@ public class ServiceAgreementQualityService implements MetadataQualityService {
     private final Pattern EMAIL_PATTERN = Pattern.compile("^[a-zA-Z0-9\\\\!#$%&'*+/=?^_`{|}~\\-]+(?:\\.[a-zA-Z0-9!#$%&'*+/=?^_`{|}~\\-]+)*@(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\\.)+[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?$");
     private final String jiraPrefix;
     private final ImmutableSet<String> mandatoryContentTypes = ImmutableSet.of("generationMethods", "natureUnits", "qc", "dataStructure");
+
+    private final TypeRef<List<Map<String, Object>>> typeRefStringObject = new TypeRef<>() {
+    };
 
     private final TypeRef<List<Map<String, String>>> typeRefStringString = new TypeRef<>() {
     };
@@ -267,12 +271,18 @@ public class ServiceAgreementQualityService implements MetadataQualityService {
         val fileNamingConvention = parsed.read("$.fileNamingConvention", String.class);
         val fileNumber = parsed.read("$.fileNumber", String.class);
         val files = parsed.read(
-            "$.files[*].['name','format', 'size']",
-            typeRefStringString
+            "$.files[*].['name','format','size','bytes']",
+            typeRefStringObject
         );
 
-        if (files.isEmpty() && stringIsMissing(fileNamingConvention)) {
-            toReturn.add(new MetadataCheck("You must describe the files to be deposited (a list of files and/or a naming convention)", ERROR));
+        // fileGroups is absent from older agreements, so a missing path reads as empty
+        val fileGroups = parsed.read(
+            "$.fileGroups[*].['pattern','count','size','minBytes','maxBytes','totalBytes']",
+            typeRefStringObject
+        );
+
+        if (files.isEmpty() && fileGroups.isEmpty() && stringIsMissing(fileNamingConvention)) {
+            toReturn.add(new MetadataCheck("You must describe the files to be deposited (a list of files, file groups and/or a naming convention)", ERROR));
         }
 
         if (stringIsMissing(fileNumber)) {
@@ -283,22 +293,111 @@ public class ServiceAgreementQualityService implements MetadataQualityService {
         for (val file: files) {
             index++;
 
-            if (fieldIsMissing(file, "name")) {
+            if (objectFieldIsMissing(file, "name")) {
                 toReturn.add(new MetadataCheck("File " + index + " name is missing ", ERROR));
-            } else if (!file.get("name").matches("^[\\w\\-_.]*$")) {
-                toReturn.add(new MetadataCheck("File " + index + " name should only consist of alphanumeric characters, underscores, dots, and hyphens", ERROR));
+            } else if (!isValidPath(file.get("name").toString(), FILE_SEGMENT)) {
+                toReturn.add(new MetadataCheck("File " + index + " name should only consist of alphanumeric characters, underscores, dots, hyphens and / between folders", ERROR));
             }
 
-            if (fieldIsMissing(file, "format")) {
+            if (objectFieldIsMissing(file, "format")) {
                 toReturn.add(new MetadataCheck("File " + index + " format is missing", ERROR));
             }
 
-            if (fieldIsMissing(file, "size")) {
-                toReturn.add(new MetadataCheck("File" + index + " size is missing", ERROR));
+            // byte fields win over the legacy size text, so either one satisfies the check
+            val bytes = longOrNull(file.get("bytes"));
+            if (bytes == null && objectFieldIsMissing(file, "size")) {
+                toReturn.add(new MetadataCheck("File " + index + " size is missing", ERROR));
+            } else if (bytes != null && bytes <= 0) {
+                toReturn.add(new MetadataCheck("File " + index + " size must be more than 0", WARNING));
             }
         }
 
+        long listedCount = files.size();
+        int groupIndex = 0;
+        for (val group: fileGroups) {
+            groupIndex++;
+            val pattern = group.get("pattern") == null ? null : group.get("pattern").toString();
+            val count = group.get("count") == null ? null : group.get("count").toString();
+
+            if (stringIsMissing(pattern)) {
+                toReturn.add(new MetadataCheck("File group " + groupIndex + " pattern is missing", ERROR));
+            } else if (!isValidPath(pattern, PATTERN_SEGMENT)) {
+                toReturn.add(new MetadataCheck("File group " + groupIndex + " pattern should only consist of alphanumeric characters, underscores, dots, hyphens, * and ? with / between folders", ERROR));
+            }
+
+            if (stringIsMissing(count)) {
+                toReturn.add(new MetadataCheck("File group " + groupIndex + " number of files is missing", ERROR));
+            } else if (count.trim().matches("\\d{1,9}")) {
+                listedCount += Long.parseLong(count.trim());
+            }
+
+            checkGroupSizes(group, groupIndex, toReturn);
+        }
+
+        // a prose naming convention describes files that are not listed, so the count cannot be compared
+        if (stringIsMissing(fileNamingConvention) && !stringIsMissing(fileNumber) && fileNumber.trim().matches("\\d{1,9}")
+            && Integer.parseInt(fileNumber.trim()) != listedCount) {
+            toReturn.add(new MetadataCheck(
+                format("Number of files to be deposited (%s) differs from the files and file groups listed (%d)", fileNumber.trim(), listedCount),
+                WARNING
+            ));
+        }
+
         return toReturn;
+    }
+
+    private void checkGroupSizes(Map<String, Object> group, int groupIndex, List<MetadataCheck> toReturn) {
+        val prefix = "File group " + groupIndex + " ";
+        val min = longOrNull(group.get("minBytes"));
+        val max = longOrNull(group.get("maxBytes"));
+        val total = longOrNull(group.get("totalBytes"));
+        val hasLegacySize = !objectFieldIsMissing(group, "size");
+
+        if (min == null && max == null && !hasLegacySize) {
+            toReturn.add(new MetadataCheck(prefix + "size of each file is missing", WARNING));
+        }
+        if (total == null && !hasLegacySize) {
+            toReturn.add(new MetadataCheck(prefix + "total size is missing", WARNING));
+        }
+        if (min != null && min <= 0) {
+            toReturn.add(new MetadataCheck(prefix + "smallest file size must be more than 0", WARNING));
+        }
+        if (max != null && max <= 0) {
+            toReturn.add(new MetadataCheck(prefix + "largest file size must be more than 0", WARNING));
+        }
+        if (total != null && total <= 0) {
+            toReturn.add(new MetadataCheck(prefix + "total size must be more than 0", WARNING));
+        }
+        if (min != null && max != null && min > max) {
+            toReturn.add(new MetadataCheck(prefix + "smallest file size is larger than the largest", WARNING));
+        }
+        if (max != null && total != null && total < max) {
+            toReturn.add(new MetadataCheck(prefix + "total size is smaller than its largest file", WARNING));
+        }
+    }
+
+    private static boolean objectFieldIsMissing(Map<String, Object> map, String key) {
+        return map == null || map.get(key) == null || map.get(key).toString().isBlank();
+    }
+
+    /** A JSON number (or numeric text) as a long; null when absent or not a whole number. */
+    private static Long longOrNull(Object value) {
+        if (value instanceof Number number) {
+            return number.longValue();
+        }
+        if (value != null && value.toString().trim().matches("-?\\d{1,18}")) {
+            return Long.parseLong(value.toString().trim());
+        }
+        return null;
+    }
+
+    private static final Pattern FILE_SEGMENT = Pattern.compile("[\\w\\-.]+");
+    private static final Pattern PATTERN_SEGMENT = Pattern.compile("[\\w\\-.*?]+");
+
+    /** One or more "/"-separated segments: none empty, none "." or "..". */
+    private static boolean isValidPath(String path, Pattern segment) {
+        return Arrays.stream(path.split("/", -1))
+            .allMatch(s -> segment.matcher(s).matches() && !s.equals(".") && !s.equals(".."));
     }
 
     List<MetadataCheck> checkSupportingDocs(DocumentContext parsed) {

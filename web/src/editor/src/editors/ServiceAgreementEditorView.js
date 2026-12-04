@@ -2,7 +2,7 @@ import _ from 'underscore'
 import Backbone from 'backbone'
 import {
   AuthorView, CategoryView, EndUserLicenceView,
-  FileView, FundingView, KeywordThemeView, KeywordVocabularyView,
+  FileGroupView, FileView, FundingView, KeywordThemeView, KeywordVocabularyView,
   ParentView,
   PredefinedParentView, RightsHolderView,
   RadioView, SingleObjectView, SupportingDocView,
@@ -12,7 +12,18 @@ import {
 import { EditorView, InputView } from '../index'
 import { Author, Funding, KeywordTheme, RightsHolder, SupportingDoc, TopicCategory } from '../models'
 import { BoundingBox, BoundingBoxView } from '../geometryMap'
+import { predefinedFormats } from '../formats'
 
+const CHECKED = '<p><span class="badge text-bg-primary">Checked against uploads</span></p>'
+
+// Frames files and file groups, which the upload page checks, apart from the naming convention, which only describes
+// files. The class is added after construction because a className option would reach every row of a ParentView.
+const framed = (view, className) => {
+  if (className) {
+    view.$el.addClass(className)
+  }
+  return view
+}
 export default EditorView.extend({
 
   initialize () {
@@ -194,44 +205,57 @@ export default EditorView.extend({
           required: true
         }),
 
-        new TextOnlyView({
+        framed(new TextOnlyView({
           model: this.model,
           label: 'Files',
-          text: `\
-<p>List the files to be deposited below - filenames must not include any spaces or special characters other than hyphens or underscores.</p>
-<p>If there are a too many files to list separately, you can specify a naming convention below instead.</p>\
+          text: `<p>Provide a list of files to be deposited, including any folders, e.g. <code>folder-A/2024.csv</code>, <code>folder-B/more-data.csv</code>.
+<br>Names should not include spaces or special characters other than hyphens, underscores and full stops.
+<br>Include the size of each file, for example <code>32 MB</code> or <code>0.4 GB</code></p>
+<p><b>If there are too many files to list separately, please provide a naming convention instead (see below).</b></p>
+<div class="alert alert-info">Please note: Uploaded filenames will be automatically converted to lower case and any spaces will be replaced with hyphens.\
+<br>If you provide a zip file, the contents will be automatically unzipped on upload</div>\
 `
-        }),
+        }), 'component--filelist'),
 
-        new PredefinedParentView({
+        framed(new PredefinedParentView({
           model: this.model,
           modelAttribute: 'files',
           ObjectInputView: FileView,
-          predefined: {
-            CSV: {
-              format: 'csv'
-            },
-            NetCDF: {
-              format: 'NetCDF'
-            }
-          },
+          predefined: predefinedFormats(e => ({ format: e.name, formatType: e.type })),
           multiline: true
-        }),
+        }), 'component--filelist'),
 
-        new TextOnlyView({
+        framed(new TextOnlyView({
+          model: this.model,
+          label: 'File groups',
+          text: `${CHECKED}\
+<p>Describe files not listed above by a pattern, with the number of files it covers. In a pattern, <code>*</code> stands for any run of characters within a file or folder name and <code>?</code> for any single character; use <code>/</code> to separate folders. Give the size of each file, like <code>32 MB</code>, or a range such as <code>2-2.5 MB</code> when the files differ, and the total size of the group, like <code>443 MB</code>.</p>
+<p>Example: pattern <code>CP_*_MInv_*Stats_*.csv</code>, 200 files, format csv, size of each file 2-2.5 MB, total size 443.1 MB. Here the first <code>*</code> is the region code, the second the determinand name and the third the date range, e.g. 20200101-20201231.</p>
+<p>As with the files above, files uploaded through the catalogue are stored with names in lower case and hyphens in place of spaces, and the upload page compares uploaded names with these patterns ignoring case and treating spaces as hyphens. A zip file's contents are unpacked into a folder named after the zip (<code>data.zip</code> containing <code>site1/x.csv</code> becomes <code>data/site1/x.csv</code>), so include that folder in the pattern.</p>\
+`
+        }), 'component--filegroup'),
+
+        framed(new ParentView({
+          model: this.model,
+          modelAttribute: 'fileGroups',
+          ObjectInputView: FileGroupView,
+          multiline: true
+        }), 'component--filegroup'),
+
+        framed(new TextOnlyView({
           model: this.model,
           labels: 'fileNamingConvention',
           label: 'Naming convention',
-          text: `\
-<p>Please describe a convention, or multiple conventions, that cover any files to be deposited not described in the previous field. Indicate sizes (or a size range) for each file covered by the convention and also the total size of the files covered by the naming convention.</p>
-<p>Example: 200 files CP_&lt;REGION&gt;_MInv_&lt;determinandLabel&gt;Stats_&lt;startDate-endDate&gt;.csv. Where &lt;REGION&gt; is the Region code: &lt;startDate-endDate&gt; correspond to date format YYYYMMDD-YYYYMMDD and &lt;determinandlLabel&gt; is the chemical determinand name. Size range: 2-2.5 MB Total size: 443.1 MB</p>\
+          text: `<p>If you have lots of files, you can provide a naming convention here instead of listing all of the files.  For example:</p>
+<blockquote>202 files named REGCODE_data_YYYYMM.csv, where REGCODE is a region code, YYYY is the year of collection and MM is the month of collection</blockquote>\
+<p>If possible, please also include an indication of file size(s)</p>\
 `
-        }),
+        }), 'component--fileconvention'),
 
-        new TextareaView({
+        framed(new TextareaView({
           model: this.model,
           modelAttribute: 'fileNamingConvention'
-        }),
+        }), 'component--fileconvention'),
 
         new TextOnlyView({
           model: this.model,

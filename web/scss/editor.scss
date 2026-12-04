@@ -239,6 +239,26 @@ textarea.editor-textarea {
                 }
             }
 
+            .dataentry blockquote {
+                margin-inline: 2rem;
+                font-family: monospace;
+                color: gray;
+
+                &::before {
+                    font-family: var(--font-stack-icons);
+                    font-weight: 600;
+                    content: "\f10d";
+                    margin-inline-end: 0.5rem;
+                }
+
+                &::after {
+                    font-family: var(--font-stack-icons);
+                    font-weight: 600;
+                    content: "\f10e";
+                    margin-inline-start: 0.5rem;
+                }
+            }
+
             // Whether the organisation has a RoR ID, as a badge inside the end of its field. Placed on
             // the field's container rather than after it, as the organisation's location follows the
             // field (dri-one #417)
@@ -363,6 +383,12 @@ textarea.editor-textarea {
                     border-block-end: none !important;
                     margin-block-end: 0 !important;
                     padding-bottom: 0 !important;
+                }
+
+                &--filegroup {
+                    // TEMPORARILY HIDE THE FILEGROUP INPUT
+                    // CAN BE UPDATED WHEN EIDC PROCESSES ARE IN PLACE
+                    display: none !important;
                 }
 
                 // Sub-questions of the preceding question: each answer and its explanation share one indented panel
@@ -644,14 +670,14 @@ textarea.editor-textarea {
             }
 
             // Rows are dragged from anywhere but their form controls (utils/sortable.js)
-            .sortable-list > * {
+            .sortable-list>* {
                 cursor: move;
             }
 
             .sortable-list.is-sorting {
                 user-select: none;
 
-                > .sorting {
+                >.sorting {
                     opacity: .6;
                 }
             }
@@ -786,6 +812,7 @@ textarea.editor-textarea {
 }
 
 .person-option {
+
     .person-name,
     .person-details {
         display: block;

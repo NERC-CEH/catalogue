@@ -40,14 +40,14 @@ services:
       - "5432:5432"
     profiles: [hubbub]
   catalogue-db:
-    image: postgres:14.24-alpine
+    image: postgres:18.7-alpine
     environment:
       POSTGRES_PASSWORD: &catalogue_db_password catalogue
       POSTGRES_USER: &catalogue_db_user catalogue
       POSTGRES_DB: catalogue
     volumes:
       - /etc/localtime:/etc/localtime:ro
-      - catalogue-db-data:/var/lib/postgresql/data
+      - catalogue-db-data:/var/lib/postgresql
     ports:
       - "5434:5432"
     healthcheck:
@@ -137,6 +137,7 @@ services:
       CATALOGUE_DATASOURCE_USERNAME: *catalogue_db_user
       CATALOGUE_DATASOURCE_PASSWORD: *catalogue_db_password
       SERVER_PORT: "8090"
+      MANAGEMENT_SERVER_PORT: "8091"
       SPRING_FREEMARKER_CACHE: "false"
       SPRING_FREEMARKER_TEMPLATE_LOADER_PATH: file:/app/templates
       SPRING_SERVLET_MULTIPART_LOCATION: /app/dropbox
@@ -171,7 +172,9 @@ services:
     develop:
       watch:
         - action: rebuild
-          path: ./build.gradle
+          path: ./java/build.gradle
+        - action: rebuild
+          path: ./java/gradle.lockfile
         - action: rebuild
           path: ./gradle/libs.versions.toml
         - action: rebuild

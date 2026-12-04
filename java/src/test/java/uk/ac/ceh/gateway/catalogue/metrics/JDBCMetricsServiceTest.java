@@ -1,5 +1,7 @@
 package uk.ac.ceh.gateway.catalogue.metrics;
 
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import lombok.SneakyThrows;
 import lombok.val;
 import org.junit.jupiter.api.AfterAll;
@@ -14,6 +16,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.AbstractDataSource;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.SingleConnectionDataSource;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import uk.ac.ceh.components.datastore.git.GitFileNotFoundException;
@@ -34,6 +37,11 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.IntStream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
@@ -48,7 +56,7 @@ import static org.mockito.Mockito.*;
  */
 @ExtendWith(MockitoExtension.class)
 class JDBCMetricsServiceTest {
-    private static final String IMAGE = "postgres:14.24-alpine";
+    private static final String IMAGE = "postgres:18.7-alpine";
 
     private static final String TEST_DOCUMENT = "123e4567-e89b-12d3-a456-426614174000";
     private static final String OTHER_DOCUMENT = "123e4567-e89b-12d3-a456-426614174999";
@@ -101,7 +109,7 @@ class JDBCMetricsServiceTest {
     @BeforeEach
     void setup() {
         dataSource = new SeverableDataSource(postgresDataSource);
-        service = new JDBCMetricsService(dataSource, documentRepository);
+        service = new JDBCMetricsService(dataSource, documentRepository, new SimpleMeterRegistry());
         assertThat(service.ensureSchema(), is(true));
         jdbc = new JdbcTemplate(postgresDataSource);
         jdbc.execute("TRUNCATE metrics.metric_counts, metrics.documents");
@@ -345,7 +353,7 @@ class JDBCMetricsServiceTest {
         severed.sever();
 
         //when the service is constructed and the startup hook runs
-        val startingService = new JDBCMetricsService(severed, documentRepository);
+        val startingService = new JDBCMetricsService(severed, documentRepository, new SimpleMeterRegistry());
         val attemptsDuringConstruction = severed.connectionAttempts();
         startingService.initialiseSchemaOnStartup();
 
@@ -365,7 +373,7 @@ class JDBCMetricsServiceTest {
         //given the service started while the database was down
         val severed = new SeverableDataSource(postgresDataSource);
         severed.sever();
-        val recoveringService = new JDBCMetricsService(severed, documentRepository);
+        val recoveringService = new JDBCMetricsService(severed, documentRepository, new SimpleMeterRegistry());
         recoveringService.initialiseSchemaOnStartup();
         given(documentRepository.read(TEST_DOCUMENT)).willReturn(doc);
         recoveringService.recordView(TEST_DOCUMENT, TEST_IP1);
@@ -385,7 +393,7 @@ class JDBCMetricsServiceTest {
         //given a service that started while the database was down, and has recorded a view and a download
         val severed = new SeverableDataSource(postgresDataSource);
         severed.sever();
-        val startingService = new JDBCMetricsService(severed, documentRepository);
+        val startingService = new JDBCMetricsService(severed, documentRepository, new SimpleMeterRegistry());
         startingService.initialiseSchemaOnStartup();
         startingService.recordView(TEST_DOCUMENT, TEST_IP1);
         startingService.recordDownload(TEST_DOCUMENT, TEST_IP1);
@@ -418,7 +426,7 @@ class JDBCMetricsServiceTest {
         //given a service created at a known instant, and a view recorded during its first hour
         val bootedAt = Instant.parse("2026-10-19T09:00:00Z");
         val clock = new MutableClock(bootedAt);
-        val freshService = new JDBCMetricsService(dataSource, documentRepository, clock);
+        val freshService = new JDBCMetricsService(dataSource, documentRepository, clock, new SimpleMeterRegistry());
         assertThat(freshService.ensureSchema(), is(true));
         given(documentRepository.read(TEST_DOCUMENT)).willReturn(doc);
         freshService.recordView(TEST_DOCUMENT, TEST_IP1);
@@ -439,7 +447,7 @@ class JDBCMetricsServiceTest {
         //given
         val bootedAt = Instant.parse("2026-10-19T09:00:00Z");
         val clock = new MutableClock(bootedAt);
-        val freshService = new JDBCMetricsService(dataSource, documentRepository, clock);
+        val freshService = new JDBCMetricsService(dataSource, documentRepository, clock, new SimpleMeterRegistry());
         assertThat(freshService.ensureSchema(), is(true));
         given(documentRepository.read(TEST_DOCUMENT)).willReturn(doc);
 
@@ -467,7 +475,7 @@ class JDBCMetricsServiceTest {
         severed.sever();
         val bootedAt = Instant.parse("2026-10-19T09:00:00Z");
         val clock = new MutableClock(bootedAt);
-        val startingService = new JDBCMetricsService(severed, documentRepository, clock);
+        val startingService = new JDBCMetricsService(severed, documentRepository, clock, new SimpleMeterRegistry());
         startingService.initialiseSchemaOnStartup();
         startingService.recordView(TEST_DOCUMENT, TEST_IP1);
 
@@ -491,7 +499,7 @@ class JDBCMetricsServiceTest {
         //given a service running in 2040
         val bootedAt = Instant.parse("2040-01-01T00:00:00Z");
         val clock = new MutableClock(bootedAt);
-        val freshService = new JDBCMetricsService(dataSource, documentRepository, clock);
+        val freshService = new JDBCMetricsService(dataSource, documentRepository, clock, new SimpleMeterRegistry());
         assertThat(freshService.ensureSchema(), is(true));
         given(documentRepository.read(TEST_DOCUMENT)).willReturn(doc);
         freshService.recordView(TEST_DOCUMENT, TEST_IP1);
@@ -644,7 +652,7 @@ class JDBCMetricsServiceTest {
         jdbc.update("UPDATE metrics.flyway_schema_history SET checksum = checksum + 1 WHERE version = '1'");
         try {
             val counting = new SeverableDataSource(postgresDataSource);
-            val validating = new JDBCMetricsService(counting, documentRepository);
+            val validating = new JDBCMetricsService(counting, documentRepository, new SimpleMeterRegistry());
 
             assertThat(validating.ensureSchema(), is(false));
             val attemptsAfterFirstFailure = counting.connectionAttempts();
@@ -738,7 +746,7 @@ class JDBCMetricsServiceTest {
         List<String> recordType = Arrays.asList("a", "c");
         String orderBy = "views";
         String ordering = "descending";
-        String docId = "abcd0001";
+        String docId = DOC1;
         Integer noOfRecords = 1;
 
         //when/then no record in the supplied dates
@@ -788,29 +796,33 @@ class JDBCMetricsServiceTest {
         result = service.getMetricsReport(startDate, endDate, orderBy, ordering, recordType, docId, null).toString();
         assertThat(result, equalTo("[" + row(DOC1, "test1", "a", 1, 0) + "]"));
 
-        docId = "abcd";
+        docId = DOC3;
         result = service.getMetricsReport(startDate, endDate, orderBy, ordering, recordType, docId, noOfRecords).toString();
         assertThat(result, equalTo("[" + row(DOC3, "test3", "c", 0, 2) + "]"));
     }
 
-    /** A document ID pasted in upper case must still match (ILIKE). */
+    /** A document ID pasted in upper case must still match: it is compared as a UUID. */
     @Test
     void reportDocumentFilterIgnoresCase() {
         //given a view of a lower-case document ID
         insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");
 
-        //when the report is filtered on part of the ID in upper case
-        val result = service.getMetricsReport(null, null, null, null, null, "ABCD0001", null);
+        //when the report is filtered on the ID in upper case
+        val result = service.getMetricsReport(null, null, null, null, null, DOC1.toUpperCase(), null);
 
         //then the document is still found
         assertThat(result.toString(), equalTo("[" + row(DOC1, "test1", "a", 1, 0) + "]"));
     }
 
-    /** LIKE metacharacters in the document filter match literally, not as wildcards. */
+    /**
+     * The document filter is an exact, indexable match, not a substring search, so part of
+     * an ID — or a LIKE wildcard — matches nothing.
+     */
     @Test
-    void reportDocumentFilterTreatsWildcardsLiterally() {
+    void reportDocumentFilterIsAnExactMatch() {
         insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");
 
+        assertThat(service.getMetricsReport(null, null, null, null, null, "abcd0001", null), is(empty()));
         assertThat(service.getMetricsReport(null, null, null, null, null, "_", null), is(empty()));
         assertThat(service.getMetricsReport(null, null, null, null, null, "%", null), is(empty()));
     }
@@ -849,13 +861,16 @@ class JDBCMetricsServiceTest {
         assertThat(jdbc.queryForObject("SELECT count(*) FROM metrics.documents", Integer.class), is(2));
     }
 
-    /** With no noOfRecords (or a negative one) the report is capped at 100 rows. */
+    /**
+     * With no noOfRecords (or a negative one) the report returns 100 rows, and it never returns more than
+     * {@link MetricsService#MAX_REPORT_LIMIT}.
+     */
     @Test
     void reportDefaultsToALimitOf100() {
         jdbc.execute("""
             WITH d AS (
                 INSERT INTO metrics.documents (document_id, doc_title, record_type)
-                SELECT gen_random_uuid(), 'bulk', 'dataset' FROM generate_series(1, 101)
+                SELECT gen_random_uuid(), 'bulk', 'dataset' FROM generate_series(1, 1001)
                 RETURNING document_id
             )
             INSERT INTO metrics.metric_counts (document_id, metric_type, counted_from, counted_until, amount)
@@ -865,18 +880,227 @@ class JDBCMetricsServiceTest {
         assertThat(service.getMetricsReport(null, null, null, null, null, null, null), hasSize(100));
         assertThat(service.getMetricsReport(null, null, null, null, null, null, -1), hasSize(100));
         assertThat(service.getMetricsReport(null, null, null, null, null, null, 101), hasSize(101));
+        assertThat(service.getMetricsReport(null, null, null, null, null, null, Integer.MAX_VALUE), hasSize(MetricsService.MAX_REPORT_LIMIT));
     }
 
-    /**
-     * A backslash is escaped too, so it matches literally. Unescaped, "\\a" would be LIKE's escaped "a"
-     * and "abcd\\0001" would be "abcd0001", and both would wrongly match DOC1.
-     */
+    /** A backslash can never turn a document filter into a match: it is not part of a valid ID. */
     @Test
     void reportDocumentFilterTreatsBackslashLiterally() {
         insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");
 
         assertThat(service.getMetricsReport(null, null, null, null, null, "\\a", null), is(empty()));
         assertThat(service.getMetricsReport(null, null, null, null, null, "abcd\\0001", null), is(empty()));
+    }
+
+    /** endDate alone: a window must end, and start, on or before it. Binds two OffsetDateTimes. */
+    @Test
+    void reportEndDateOnlyExcludesLaterWindows() {
+        insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");   // 26 July 2024
+        insert("view", 1722124800L, 1722211199L, DOC2, 2, "test2", "b");   // 28 July 2024
+        insert("view", 1722038400L, 1722211199L, DOC3, 3, "test3", "c");   // 27-28 July, straddles the end
+
+        val result = service.getMetricsReport(null, Instant.parse("2024-07-27T23:59:59Z"), null, null, null, null, null);
+
+        assertThat(result.toString(), equalTo("[" + row(DOC1, "test1", "a", 1, 0) + "]"));
+    }
+
+    /** startDate alone excludes a window that started before it, even if it ends after. */
+    @Test
+    void reportStartDateOnlyExcludesEarlierWindows() {
+        insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");   // 26 July 2024
+        insert("view", 1722038400L, 1722124799L, DOC2, 2, "test2", "b");   // 27 July 2024
+
+        val result = service.getMetricsReport(Instant.parse("2024-07-27T00:00:00Z"), null, null, null, null, null, null);
+
+        assertThat(result.toString(), equalTo("[" + row(DOC2, "test2", "b", 2, 0) + "]"));
+    }
+
+    /** recordType IN on its own, with one value and with several; an empty list means no filter. */
+    @Test
+    void reportRecordTypeFilterOnItsOwn() {
+        insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "dataset");
+        insert("view", 1721952000L, 1722038399L, DOC2, 1, "test2", "service");
+        insert("view", 1721952000L, 1722038399L, DOC3, 1, "test3", "aggregate");
+
+        assertThat(service.getMetricsReport(null, null, null, null, List.of("service"), null, null).toString(),
+            equalTo("[" + row(DOC2, "test2", "service", 1, 0) + "]"));
+        assertThat(service.getMetricsReport(null, null, null, null, List.of("dataset", "aggregate"), null, null).toString(),
+            equalTo("[" + row(DOC1, "test1", "dataset", 1, 0) + ", " + row(DOC3, "test3", "aggregate", 1, 0) + "]"));
+        assertThat(service.getMetricsReport(null, null, null, null, List.of(), null, null), hasSize(3));
+        assertThat(service.getMetricsReport(null, null, null, null, List.of("nonexistent"), null, null), is(empty()));
+    }
+
+    /** Ordering is ascending unless it is exactly "descending". */
+    @Test
+    void reportOrderingIsAscendingUnlessDescending() {
+        insert("download", 1721952000L, 1722038399L, DOC1, 5, "test1", "a");
+        insert("download", 1721952000L, 1722038399L, DOC2, 1, "test2", "b");
+
+        val expected = "[" + row(DOC2, "test2", "b", 0, 1) + ", " + row(DOC1, "test1", "a", 0, 5) + "]";
+        assertThat(service.getMetricsReport(null, null, "downloads", null, null, null, null).toString(), equalTo(expected));
+        assertThat(service.getMetricsReport(null, null, "downloads", "ascending", null, null, null).toString(), equalTo(expected));
+        assertThat(service.getMetricsReport(null, null, "downloads", "DESC", null, null, null).toString(), equalTo(expected));
+    }
+
+    /** A limit of zero is honoured (returns nothing), not treated as "no limit". */
+    @Test
+    void reportLimitOfZeroReturnsNothing() {
+        insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");
+
+        assertThat(service.getMetricsReport(null, null, null, null, null, null, 0), is(empty()));
+    }
+
+    /** Every filter at once: each bound parameter has the type PostgreSQL expects in its position. */
+    @Test
+    void reportAppliesEveryFilterTogether() {
+        insert("view", 1721952000L, 1722038399L, DOC1, 4, "test1", "a");      // in range, type a
+        insert("download", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");
+        insert("view", 1721952000L, 1722038399L, DOC2, 9, "test2", "b");      // wrong type
+        insert("view", 1722124800L, 1722211199L, DOC3, 9, "test3", "a");      // out of range
+        insert("view", 1721952000L, 1722038399L, DOC4, 2, "test4", "a");      // in range, type a, other document
+
+        val result = service.getMetricsReport(
+            Instant.parse("2024-07-26T00:00:00Z"), Instant.parse("2024-07-27T23:59:59Z"),
+            "views", "descending", List.of("a"), DOC1, 5);
+
+        assertThat(result.toString(), equalTo("[" + row(DOC1, "test1", "a", 4, 1) + "]"));
+    }
+
+    // ---------------------------------------------------------------- write path
+
+    /**
+     * The write is schema-qualified, so it must land in {@code metrics} whatever the connection's
+     * {@code search_path} is: a pool or role with a different default schema must not send the hourly
+     * insert somewhere else, or make it fail an hour after startup.
+     */
+    @SneakyThrows
+    @Test
+    void writesLandInTheMetricsSchemaWhateverTheSearchPath() {
+        //given connections whose search_path does not include metrics
+        val elsewhere = new AbstractDataSource() {
+            @Override
+            public Connection getConnection() throws SQLException {
+                val connection = postgresDataSource.getConnection();
+                try (val statement = connection.createStatement()) {
+                    statement.execute("SET search_path TO pg_catalog");
+                }
+                return connection;
+            }
+
+            @Override
+            public Connection getConnection(String username, String password) throws SQLException {
+                return getConnection();
+            }
+        };
+        val writer = new JDBCMetricsService(elsewhere, documentRepository, new SimpleMeterRegistry());
+        assertThat(writer.ensureSchema(), is(true));
+        doc.setTitle("search path title");
+        doc.setType("dataset");
+        given(documentRepository.read(TEST_DOCUMENT)).willReturn(doc);
+
+        //when
+        writer.recordView(TEST_DOCUMENT, TEST_IP1);
+        writer.recordDownload(TEST_DOCUMENT, TEST_IP2);
+        writer.syncDB();
+
+        //then both rows, and the document row, are in metrics, readable through the same service
+        assertThat(getDocumentsAndAmounts("view"), contains(contains(TEST_DOCUMENT, 1)));
+        assertThat(getDocumentsAndAmounts("download"), contains(contains(TEST_DOCUMENT, 1)));
+        assertThat(getTitleAndType(), contains(contains("search path title", "dataset")));
+        assertThat(writer.totalViews(TEST_DOCUMENT), is(1));
+    }
+
+    // ---------------------------------------------------------------- recordView concurrent with syncDB
+
+    /**
+     * {@code syncDB} reads every record from the repository (network I/O) while it writes. A record page
+     * calling {@code recordView} meanwhile must not wait for that I/O, and its view must not be lost: it
+     * belongs to the next window.
+     */
+    @SneakyThrows
+    @Test
+    void recordViewIsNotBlockedWhileASyncIsReadingTheRepository() {
+        //given a sync stuck reading the repository
+        val readStarted = new CountDownLatch(1);
+        val releaseRead = new CountDownLatch(1);
+        given(documentRepository.read(anyString())).willAnswer(invocation -> {
+            if (DOC1.equals(invocation.getArgument(0))) {
+                readStarted.countDown();
+                assertThat(releaseRead.await(30, TimeUnit.SECONDS), is(true));
+            }
+            return doc;
+        });
+        service.recordView(DOC1, TEST_IP1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            val sync = executor.submit(service::syncDB);
+            assertThat(readStarted.await(10, TimeUnit.SECONDS), is(true));
+
+            //when a page records views and downloads during the sync
+            val recorded = executor.submit(() -> {
+                service.recordView(DOC2, TEST_IP1);
+                service.recordView(DOC1, TEST_IP2);
+                service.recordDownload(DOC2, TEST_IP1);
+            });
+
+            //then it completes while the sync is still blocked
+            recorded.get(5, TimeUnit.SECONDS);
+            assertThat(sync.isDone(), is(false));
+            releaseRead.countDown();
+            sync.get(30, TimeUnit.SECONDS);
+        } finally {
+            releaseRead.countDown();
+            executor.shutdownNow();
+        }
+
+        //and the views recorded during it are written by the next sync, not lost or folded into this one
+        assertThat(getDocumentsAndAmounts("view"), contains(contains(DOC1, 1)));
+        service.syncDB();
+        assertThat(service.totalViews(DOC1), is(2));
+        assertThat(service.totalViews(DOC2), is(1));
+        assertThat(service.totalDownloads(DOC2), is(1));
+    }
+
+    /** Views recorded from many threads while syncs run are each written exactly once. */
+    @SneakyThrows
+    @Test
+    void concurrentViewsAndSyncsLoseAndDuplicateNothing() {
+        //given
+        given(documentRepository.read(anyString())).willReturn(doc);
+        val threads = 8;
+        val viewsPerThread = 250;
+        val running = new AtomicBoolean(true);
+        ExecutorService executor = Executors.newFixedThreadPool(threads + 1);
+        try {
+            val syncer = executor.submit(() -> {
+                while (running.get()) {
+                    service.syncDB();
+                }
+            });
+
+            //when every thread records distinct IPs against one document
+            val start = new CountDownLatch(1);
+            val recorders = IntStream.range(0, threads).mapToObj(t -> executor.submit(() -> {
+                start.await();
+                for (int i = 0; i < viewsPerThread; i++) {
+                    service.recordView(TEST_DOCUMENT, "10.%d.%d.%d".formatted(t, i / 256, i % 256));
+                }
+                return null;
+            })).toList();
+            start.countDown();
+            for (val recorder : recorders) {
+                recorder.get(60, TimeUnit.SECONDS);
+            }
+            running.set(false);
+            syncer.get(60, TimeUnit.SECONDS);
+        } finally {
+            running.set(false);
+            executor.shutdownNow();
+        }
+        service.syncDB();
+
+        //then the windows add up to exactly one view per distinct IP
+        assertThat(service.totalViews(TEST_DOCUMENT), is(threads * viewsPerThread));
     }
 
     // ---------------------------------------------------------------- shutdown flush
@@ -888,7 +1112,7 @@ class JDBCMetricsServiceTest {
         //given a service that has synced once, then recorded more activity
         val bootedAt = Instant.parse("2026-10-19T09:00:00Z");
         val clock = new MutableClock(bootedAt);
-        val freshService = new JDBCMetricsService(dataSource, documentRepository, clock);
+        val freshService = new JDBCMetricsService(dataSource, documentRepository, clock, new SimpleMeterRegistry());
         freshService.setShutdownFlushTimeoutMillis(8_000);
         assertThat(freshService.ensureSchema(), is(true));
         given(documentRepository.read(TEST_DOCUMENT)).willReturn(doc);
@@ -957,7 +1181,7 @@ class JDBCMetricsServiceTest {
         //given a service whose database has been down since it started
         val severed = new SeverableDataSource(postgresDataSource);
         severed.sever();
-        val startingService = new JDBCMetricsService(severed, documentRepository);
+        val startingService = new JDBCMetricsService(severed, documentRepository, new SimpleMeterRegistry());
         startingService.setShutdownFlushTimeoutMillis(8_000);
         startingService.recordView(TEST_DOCUMENT, TEST_IP1);
 
@@ -971,6 +1195,219 @@ class JDBCMetricsServiceTest {
     void shutdownFlushTimeoutMustBePositive() {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
             () -> service.setShutdownFlushTimeoutMillis(0));
+    }
+
+    // ---------------------------------------------------------------- monitoring
+
+    @Test
+    void schemaReadyGaugeIsOneOnceTheSchemaIsMigrated() {
+        //given
+        val registry = new SimpleMeterRegistry();
+        val monitored = new JDBCMetricsService(dataSource, documentRepository, Clock.systemUTC(), registry);
+        assertThat(gauge(registry, "catalogue.metrics.schema.ready"), is(0.0));
+
+        //when
+        monitored.ensureSchema();
+
+        //then
+        assertThat(gauge(registry, "catalogue.metrics.schema.ready"), is(1.0));
+    }
+
+    @Test
+    void schemaReadyGaugeStaysZeroWhileTheDatabaseIsUnreachable() {
+        //given
+        val severed = new SeverableDataSource(postgresDataSource);
+        severed.sever();
+        val registry = new SimpleMeterRegistry();
+        val monitored = new JDBCMetricsService(severed, documentRepository, Clock.systemUTC(), registry);
+
+        //when
+        monitored.initialiseSchemaOnStartup();
+
+        //then
+        assertThat(gauge(registry, "catalogue.metrics.schema.ready"), is(0.0));
+    }
+
+    @SneakyThrows
+    @Test
+    void lastSuccessfulSyncIsSetByACompleteSync() {
+        //given
+        val clock = new MutableClock(Instant.parse("2026-11-11T09:00:00Z"));
+        val registry = new SimpleMeterRegistry();
+        val monitored = new JDBCMetricsService(dataSource, documentRepository, clock, registry);
+        given(documentRepository.read(TEST_DOCUMENT)).willReturn(doc);
+        monitored.recordView(TEST_DOCUMENT, TEST_IP1);
+        assertThat(gauge(registry, "catalogue.metrics.last.successful.sync"), is(0.0));
+
+        //when
+        clock.advance(Duration.ofHours(1));
+        monitored.syncDB();
+
+        //then
+        assertThat(gauge(registry, "catalogue.metrics.last.successful.sync"),
+            is((double) Instant.parse("2026-11-11T10:00:00Z").getEpochSecond()));
+    }
+
+    @Test
+    void lastSuccessfulSyncIsNotSetWhenTheDatabaseIsUnreachable() {
+        //given
+        val severed = new SeverableDataSource(postgresDataSource);
+        severed.sever();
+        val registry = new SimpleMeterRegistry();
+        val monitored = new JDBCMetricsService(severed, documentRepository, Clock.systemUTC(), registry);
+        monitored.recordView(TEST_DOCUMENT, TEST_IP1);
+
+        //when
+        monitored.syncDB();
+
+        //then
+        assertThat(gauge(registry, "catalogue.metrics.last.successful.sync"), is(0.0));
+    }
+
+    @SneakyThrows
+    @Test
+    void writtenRecordsAreCountedPerType() {
+        //given
+        val registry = new SimpleMeterRegistry();
+        val monitored = new JDBCMetricsService(dataSource, documentRepository, Clock.systemUTC(), registry);
+        given(documentRepository.read(anyString())).willReturn(doc);
+        monitored.recordView(TEST_DOCUMENT, TEST_IP1);
+        monitored.recordView(OTHER_DOCUMENT, TEST_IP1);
+        monitored.recordDownload(TEST_DOCUMENT, TEST_IP1);
+
+        //when
+        monitored.syncDB();
+
+        //then one record per document and type
+        assertThat(records(registry, "view", "written"), is(2.0));
+        assertThat(records(registry, "download", "written"), is(1.0));
+        assertThat(records(registry, "view", "failed"), is(0.0));
+    }
+
+    @SneakyThrows
+    @Test
+    void failedWritesAreCountedAndTheSyncIsNotSuccessful() {
+        //given the schema is ready, then the database goes away
+        val severed = new SeverableDataSource(postgresDataSource);
+        val registry = new SimpleMeterRegistry();
+        val monitored = new JDBCMetricsService(severed, documentRepository, Clock.systemUTC(), registry);
+        assertThat(monitored.ensureSchema(), is(true));
+        given(documentRepository.read(TEST_DOCUMENT)).willReturn(doc);
+        monitored.recordView(TEST_DOCUMENT, TEST_IP1);
+        severed.sever();
+
+        //when
+        monitored.syncDB();
+
+        //then
+        assertThat(records(registry, "view", "failed"), is(1.0));
+        assertThat(records(registry, "view", "written"), is(0.0));
+        assertThat(gauge(registry, "catalogue.metrics.last.successful.sync"), is(0.0));
+    }
+
+    @Test
+    void recordCountersExistAtZeroFromStartup() {
+        //given
+        val registry = new SimpleMeterRegistry();
+
+        //when
+        new JDBCMetricsService(dataSource, documentRepository, Clock.systemUTC(), registry);
+
+        //then every type x result series exists before any sync, so increase()/rate() see the first change
+        for (val type : List.of("view", "download")) {
+            for (val result : List.of("written", "failed")) {
+                assertThat(type + "/" + result,
+                    registry.get("catalogue.metrics.records").tag("type", type).tag("result", result).counter().count(),
+                    is(0.0));
+            }
+        }
+    }
+
+    @Test
+    void schemaReadyGaugeDoesNotTrackReachability() {
+        //given the schema is migrated, then the database goes away
+        val severed = new SeverableDataSource(postgresDataSource);
+        val registry = new SimpleMeterRegistry();
+        val monitored = new JDBCMetricsService(severed, documentRepository, Clock.systemUTC(), registry);
+        assertThat(monitored.ensureSchema(), is(true));
+
+        //when
+        severed.sever();
+
+        //then documented behaviour: "migrated since startup", not "reachable"
+        assertThat(gauge(registry, "catalogue.metrics.schema.ready"), is(1.0));
+    }
+
+    @Test
+    void aQuietSyncAdvancesLastSuccessfulSyncWhenTheDatabaseIsReachable() {
+        //given nothing recorded
+        val clock = new MutableClock(Instant.parse("2026-11-11T09:00:00Z"));
+        val registry = new SimpleMeterRegistry();
+        val monitored = new JDBCMetricsService(dataSource, documentRepository, clock, registry);
+        assertThat(monitored.ensureSchema(), is(true));
+
+        //when
+        clock.advance(Duration.ofHours(1));
+        monitored.syncDB();
+
+        //then
+        assertThat(gauge(registry, "catalogue.metrics.last.successful.sync"),
+            is((double) Instant.parse("2026-11-11T10:00:00Z").getEpochSecond()));
+    }
+
+    @Test
+    void aQuietSyncDoesNotAdvanceLastSuccessfulSyncWhenTheDatabaseIsUnreachable() {
+        //given the schema is ready, then the database goes away, and nothing is recorded
+        val severed = new SeverableDataSource(postgresDataSource);
+        val registry = new SimpleMeterRegistry();
+        val monitored = new JDBCMetricsService(severed, documentRepository, Clock.systemUTC(), registry);
+        assertThat(monitored.ensureSchema(), is(true));
+        severed.sever();
+
+        //when
+        monitored.syncDB();
+
+        //then
+        assertThat(gauge(registry, "catalogue.metrics.last.successful.sync"), is(0.0));
+    }
+
+    @SneakyThrows
+    @Test
+    void aSyncThatWritesNothingForUnknownRecordsDoesNotAdvanceLastSuccessfulSyncWhenTheDatabaseIsUnreachable() {
+        //given the schema is ready, only an unknown record was viewed, then the database goes away
+        val severed = new SeverableDataSource(postgresDataSource);
+        val registry = new SimpleMeterRegistry();
+        val monitored = new JDBCMetricsService(severed, documentRepository, Clock.systemUTC(), registry);
+        assertThat(monitored.ensureSchema(), is(true));
+        given(documentRepository.read(TEST_DOCUMENT)).willReturn(null);
+        monitored.recordView(TEST_DOCUMENT, TEST_IP1);
+        severed.sever();
+
+        //when
+        monitored.syncDB();
+
+        //then
+        assertThat(gauge(registry, "catalogue.metrics.last.successful.sync"), is(0.0));
+    }
+
+    @SneakyThrows
+    @Test
+    void syncRunsOnTheConfiguredInterval() {
+        //given the scheduled sync
+        val scheduled = JDBCMetricsService.class.getMethod("syncDB").getAnnotation(Scheduled.class);
+
+        //then it follows metrics.sync.interval-millis rather than a hard-coded delay: each window dedupes
+        //views/downloads by IP, so a shorter interval inflates the counts, not just how often they are written
+        assertThat(scheduled.initialDelayString(), is("${metrics.sync.interval-millis}"));
+        assertThat(scheduled.fixedDelayString(), is("${metrics.sync.interval-millis}"));
+    }
+
+    private static double gauge(MeterRegistry registry, String name) {
+        return registry.get(name).gauge().value();
+    }
+
+    private static double records(MeterRegistry registry, String type, String result) {
+        return registry.get("catalogue.metrics.records").tag("type", type).tag("result", result).counter().count();
     }
 
     // ---------------------------------------------------------------- helpers

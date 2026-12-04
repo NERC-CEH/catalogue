@@ -17,7 +17,7 @@ describe('Metrics report', () => {
       <form id="mf">
         <input name="startDate" value="2026-10-01">
         <input name="endDate" value="2026-10-13">
-        <input name="docId" value="abc">
+        <input name="docId" value="abcd1234-abcd-1234-abcd-1234abcd1234">
       </form>
       <table id="mt"><tbody><tr><td>old</td><td>Old record</td><td>dataset</td><td>1</td><td>2</td></tr></tbody></table>`)
     app = new MetricsReportApp()
@@ -29,7 +29,7 @@ describe('Metrics report', () => {
     vi.spyOn(app, 'fetch').mockImplementation(() => {})
     const form = new MetricsReportForm({ el: '#mf', model: app })
     form.onSubmit({ preventDefault: vi.fn() })
-    expect(app.getState().docId).toBe('abc')
+    expect(app.getState().docId).toBe('abcd1234-abcd-1234-abcd-1234abcd1234')
 
     $('input[name=docId]').val('')
     form.onSubmit({ preventDefault: vi.fn() })
@@ -72,6 +72,56 @@ describe('Metrics report', () => {
 
       expect(results.$('tbody').text()).not.toContain('Old record')
       expect(results.$('tbody').text()).toContain('The report could not be produced: Start date must be before end date')
+    } finally {
+      fakeServer.uninstall()
+    }
+  })
+
+  describe('a report that finds nothing', () => {
+    const answer = body => fakeServer.lastRequest().respondWith({ status: 200, responseText: JSON.stringify(body) })
+    const cells = results => results.$('tbody td').map((i, td) => td.textContent).get()
+
+    beforeEach(() => fakeServer.install())
+    afterEach(() => fakeServer.uninstall())
+
+    it('says no records match, in place of the old rows', () => {
+      const results = new MetricsReportResults({ el: '#mt', model: app })
+      app.set('docId', 'abcd0001-0000-4000-8000-000000000001')
+      answer({ metricsReport: [] })
+      expect(results.$('tbody').text()).not.toContain('Old record')
+      expect(cells(results)).toEqual(['No records match these filters.'])
+    })
+
+    it('replaces an error even when the rows are the same as before it', () => {
+      const results = new MetricsReportResults({ el: '#mt', model: app })
+      app.set('docId', 'a')
+      answer({ metricsReport: [] })
+      app.set('docId', 'b')
+      fakeServer.lastRequest().respondWith({ status: 500, responseText: 'boom' })
+      expect(results.$('tbody').text()).toContain('could not be produced')
+      app.set('docId', 'c')
+      answer({ metricsReport: [] })
+      expect(cells(results)).toEqual(['No records match these filters.'])
+    })
+
+    it('does not read a message row on the page as a record', () => {
+      $('#mt tbody').html('<tr><td colspan="5">No records match these filters.</td></tr>')
+      // eslint-disable-next-line no-new
+      new MetricsReportResults({ el: '#mt', model: app })
+      expect(app.get('metricsReport')).toEqual([])
+    })
+  })
+
+  it('clears the old rows when the server leaves an empty report out', () => {
+    fakeServer.install()
+    try {
+      const results = new MetricsReportResults({ el: '#mt', model: app })
+      app.set('docId', 'abcd0001-0000-4000-8000-000000000001')
+      // As the app's mapper sends it: non_empty drops the empty list
+      fakeServer.lastRequest().respondWith({ status: 200, responseText: '{"catalogue":"eidc"}' })
+      expect(app.get('metricsReport')).toEqual([])
+      expect(results.$('tbody').text()).not.toContain('Old record')
+      expect(results.$('tbody td').map((i, td) => td.textContent).get()).toEqual(['No records match these filters.'])
     } finally {
       fakeServer.uninstall()
     }
