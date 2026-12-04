@@ -1550,6 +1550,35 @@ class JDBCMetricsServiceTest {
     }
 
     /**
+     * The report runs with its own, longer network timeout, but the connection goes back to the pool
+     * with its own (the pool's 10s socketTimeout), which the record-page lookups rely on.
+     */
+    @Test
+    @SneakyThrows
+    void reportPutsTheConnectionsNetworkTimeoutBack() {
+        insert("view", 1722038400L, 1722124799L, DOC1, 1, "test1", "a");
+        Connection connection = postgresDataSource.getConnection();
+        try {
+            connection.setNetworkTimeout(Runnable::run, 10_000);
+            JDBCMetricsService single = new JDBCMetricsService(
+                new SingleConnectionDataSource(connection, true), documentRepository, new SimpleMeterRegistry());
+
+            assertThat(single.getMetricsReport(null, null, null, null, null, null, null), hasSize(1));
+
+            assertThat(connection.getNetworkTimeout(), is(10_000));
+        } finally {
+            connection.close();
+        }
+    }
+
+    @Test
+    void reportNetworkTimeoutIsAboveItsQueryTimeout() {
+        // So a slow report is cancelled by PostgreSQL, leaving the connection usable
+        assertThat(JDBCMetricsService.REPORT_NETWORK_TIMEOUT.compareTo(JDBCMetricsService.REPORT_QUERY_TIMEOUT),
+            greaterThan(0));
+    }
+
+    /**
      * Pass-through to the database until {@link #sever()} is called, after which every connection attempt
      * fails as it would against an unreachable host or an exhausted pool.
      */
