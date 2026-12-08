@@ -123,11 +123,11 @@ class JDBCMetricsServiceTest {
     // ---------------------------------------------------------------- schema
 
     @Test
-    void flywayCreatedTheSchemaFromV1() {
+    void flywayCreatedTheSchemaFromV1AndV2() {
         assertThat(jdbc.queryForList(
                 "SELECT version FROM metrics.flyway_schema_history WHERE success AND type = 'SQL' ORDER BY installed_rank",
                 String.class),
-            contains(equalTo("1")));
+            contains(equalTo("1"), equalTo("2")));
     }
 
     /** The database is shared: everything Flyway creates is in "metrics", nothing in "public". */
@@ -149,7 +149,7 @@ class JDBCMetricsServiceTest {
         jdbc.execute("CREATE TABLE IF NOT EXISTS other.metric_counts (document_id uuid, metric_type text, amount integer)");
         jdbc.update("INSERT INTO other.metric_counts VALUES (?, 'view', 99)", UUID.fromString(DOC1));
         try {
-            insert("view", 1721952000L, 1722038399L, DOC1, 1, "t", "a");
+            insert("view", 1721952000L, DOC1, 1, "t", "a");
 
             assertThat(service.totalViews(DOC1), is(1));
         } finally {
@@ -174,26 +174,79 @@ class JDBCMetricsServiceTest {
     @Test
     void totalsSumIsAnIndexOnlyScan() {
         seedBackgroundRows();
-        insert("view", 1721952000L, 1722038399L, DOC1, 1, "t", "a");
+        insert("view", 1721952000L, DOC1, 1, "t", "a");
         jdbc.execute("VACUUM ANALYZE metrics.metric_counts");
 
         val plan = explain(JDBCMetricsService.TOTAL_STATEMENT, UUID.fromString(DOC1), "view");
 
-        assertThat(plan, containsString("Index Only Scan using idx_metric_counts_document_type"));
+        assertThat(plan, containsString("Index Only Scan using ux_metric_counts_document_type_day"));
+    }
+
+    /**
+     * V2 is schema only: on a database that still has hourly rows (the manual roll-up was not run) it must
+     * refuse, and leave the database at V1, rather than add the unique index to hourly data.
+     */
+    @Test
+    void v2RefusesADatabaseThatStillHasHourlyRows() {
+        val schema = "v2_guard_test";
+        jdbc.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        try {
+            JDBCMetricsService.flyway(postgresDataSource).schemas(schema).defaultSchema(schema)
+                .target("1").load().migrate();
+            jdbc.update("INSERT INTO " + schema + ".documents (document_id) VALUES (?)", UUID.fromString(DOC1));
+            jdbc.update("INSERT INTO " + schema + ".metric_counts (document_id, metric_type, counted_from, counted_until, amount) "
+                + "VALUES (?, 'view', ?, ?, 1)", UUID.fromString(DOC1), at(1721952000L), at(1721955600L));
+
+            val ex = org.junit.jupiter.api.Assertions.assertThrows(org.flywaydb.core.api.FlywayException.class,
+                () -> JDBCMetricsService.flyway(postgresDataSource).schemas(schema).defaultSchema(schema)
+                    .load().migrate());
+
+            assertThat(ex.getMessage(), containsString("01_daily_metric_counts.sql"));
+            assertThat(jdbc.queryForList("SELECT version FROM " + schema + ".flyway_schema_history "
+                + "WHERE success AND version IS NOT NULL ORDER BY installed_rank", String.class),
+                contains(equalTo("1")));
+        } finally {
+            jdbc.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        }
+    }
+
+    /**
+     * V2 replaces idx_metric_counts_document_type with the unique daily index, and idx_metric_counts_counted_from
+     * with idx_metric_counts_counted_on: two secondary indexes, not three.
+     */
+    @Test
+    void metricCountsHasOnlyThePrimaryKeyAndTwoIndexes() {
+        val indexes = jdbc.queryForList(
+            "SELECT indexname FROM pg_indexes WHERE schemaname = 'metrics' AND tablename = 'metric_counts' ORDER BY 1",
+            String.class);
+        assertThat(indexes, contains(
+            equalTo("idx_metric_counts_counted_on"),
+            equalTo("metric_counts_pkey"),
+            equalTo("ux_metric_counts_document_type_day")));
+    }
+
+    /** V2 renames counted_from to counted_on and drops counted_until, which was always counted_on + 1 day - 1 ms. */
+    @Test
+    void metricCountsIsKeyedByCountedOnWithoutCountedUntil() {
+        assertThat(jdbc.queryForList("""
+                SELECT column_name FROM information_schema.columns
+                WHERE table_schema = 'metrics' AND table_name = 'metric_counts' ORDER BY ordinal_position
+                """, String.class),
+            contains("id", "document_id", "metric_type", "counted_on", "amount"));
     }
 
     @Test
-    void reportDateRangeUsesTheCountedFromIndex() {
+    void reportDateRangeUsesTheCountedOnIndex() {
         seedBackgroundRows();
-        insert("view", 1721952000L, 1722038399L, DOC1, 1, "t", "a");
+        insert("view", 1721952000L, DOC1, 1, "t", "a");
         jdbc.execute("VACUUM ANALYZE metrics.metric_counts");
 
         val plan = explain("""
             SELECT m.document_id FROM metrics.metric_counts m
-            WHERE m.counted_from >= ? AND m.counted_until <= ? AND m.counted_from <= ?
-            """, at(1721952000L), at(1722124800L), at(1722124800L));
+            WHERE m.counted_on >= ? AND m.counted_on < ?
+            """, at(1721952000L), at(1722124800L));
 
-        assertThat(plan, containsString("idx_metric_counts_counted_from"));
+        assertThat(plan, containsString("idx_metric_counts_counted_on"));
     }
 
     // ---------------------------------------------------------------- recording and totals
@@ -438,9 +491,8 @@ class JDBCMetricsServiceTest {
         clock.advance(Duration.ofHours(1));
         freshService.syncDB();
 
-        //then the row covers exactly that hour, starting at construction, not at 0
-        assertThat(getWindows("view"), contains(
-            contains(bootedAt.getEpochSecond(), bootedAt.plus(Duration.ofHours(1)).getEpochSecond())));
+        //then the count is in the daily row of the day the window ended, not 1970
+        assertThat(getWindows("view"), contains(day("2026-10-19")));
     }
 
     /** Each sync's window starts where the previous one ended: no gaps, no overlaps. */
@@ -462,11 +514,47 @@ class JDBCMetricsServiceTest {
         clock.advance(Duration.ofHours(1));
         freshService.syncDB();
 
-        //then
-        val t0 = bootedAt.getEpochSecond();
-        assertThat(getWindows("view"), contains(
-            contains(t0, t0 + 3600),
-            contains(t0 + 3600, t0 + 7200)));
+        //then both hours are added to one daily row
+        assertThat(getWindows("view"), contains(day("2026-10-19")));
+        assertThat(getDocumentsAndAmounts("view"), contains(contains(TEST_DOCUMENT, 2)));
+    }
+
+    /** A window crossing midnight is counted in the day of its end. */
+    @SneakyThrows
+    @Test
+    void aWindowCrossingMidnightIsCountedInTheDayItEnds() {
+        val clock = new MutableClock(Instant.parse("2026-12-01T23:30:00Z"));
+        val freshService = new JDBCMetricsService(dataSource, documentRepository, clock, new SimpleMeterRegistry());
+        assertThat(freshService.ensureSchema(), is(true));
+        given(documentRepository.read(TEST_DOCUMENT)).willReturn(doc);
+
+        freshService.recordView(TEST_DOCUMENT, TEST_IP1);
+        clock.advance(Duration.ofHours(1));
+        freshService.syncDB();
+
+        assertThat(getWindows("view"), contains(day("2026-12-02")));
+    }
+
+    /** A window's end is exclusive, so a window ending exactly at 00:00:00 belongs to the day before. */
+    @SneakyThrows
+    @Test
+    void aWindowEndingExactlyAtMidnightIsCountedInTheDayBefore() {
+        val clock = new MutableClock(Instant.parse("2026-12-01T23:00:00Z"));
+        val freshService = new JDBCMetricsService(dataSource, documentRepository, clock, new SimpleMeterRegistry());
+        assertThat(freshService.ensureSchema(), is(true));
+        given(documentRepository.read(TEST_DOCUMENT)).willReturn(doc);
+
+        freshService.recordView(TEST_DOCUMENT, TEST_IP1);
+        clock.advance(Duration.ofHours(1));
+        freshService.syncDB();
+
+        assertThat(getWindows("view"), contains(day("2026-12-01")));
+    }
+
+    @Test
+    void theDailyRowIsCountedOnMidnightUtc() {
+        assertThat(JDBCMetricsService.countedOn(java.time.LocalDate.parse("2026-12-01")),
+            equalTo(OffsetDateTime.parse("2026-12-01T00:00:00Z")));
     }
 
     /** A window held over an outage must still open at construction, not at 0. */
@@ -490,9 +578,8 @@ class JDBCMetricsServiceTest {
         clock.advance(Duration.ofHours(1));
         startingService.syncDB();
 
-        //then one row spans both hours, from construction
-        val t0 = bootedAt.getEpochSecond();
-        assertThat(getWindows("view"), contains(contains(t0, t0 + 7200)));
+        //then the held-over count lands in that day's row
+        assertThat(getWindows("view"), contains(day("2026-10-19")));
     }
 
     /** Epoch seconds pass 2^31 in January 2038; the timestamptz columns must store later windows intact. */
@@ -512,9 +599,8 @@ class JDBCMetricsServiceTest {
         freshService.syncDB();
 
         //then it reads back unchanged, and the report's date filters still find it
-        val t0 = bootedAt.getEpochSecond();
-        assertThat(getWindows("view"), contains(contains(t0, t0 + 3600)));
-        assertThat(freshService.getMetricsReport(bootedAt, bootedAt.plus(Duration.ofHours(1)),
+        assertThat(getWindows("view"), contains(day("2040-01-01")));
+        assertThat(freshService.getMetricsReport(bootedAt, bootedAt.plus(Duration.ofDays(1)),
             null, null, null, null, null), hasSize(1));
     }
 
@@ -739,12 +825,12 @@ class JDBCMetricsServiceTest {
 
     @Test
     void testGetMetricsReport() {
-        insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");      // 26 July 2024
-        insert("view", 1722038400L, 1722124799L, DOC2, 2, "test2", "b");      // 27 July 2024
-        insert("view", 1722124800L, 1722211199L, DOC3, 3, "test3", "c");      // 28 July 2024
-        insert("download", 1721952000L, 1722038399L, DOC2, 1, "test2", "b");  // 26 July 2024
-        insert("download", 1722038400L, 1722124799L, DOC3, 2, "test3", "c");  // 27 July 2024
-        insert("download", 1722124800L, 1722211199L, DOC4, 3, "test4", "d");  // 28 July 2024
+        insert("view", 1721952000L, DOC1, 1, "test1", "a");      // 26 July 2024
+        insert("view", 1722038400L, DOC2, 2, "test2", "b");      // 27 July 2024
+        insert("view", 1722124800L, DOC3, 3, "test3", "c");      // 28 July 2024
+        insert("download", 1721952000L, DOC2, 1, "test2", "b");  // 26 July 2024
+        insert("download", 1722038400L, DOC3, 2, "test3", "c");  // 27 July 2024
+        insert("download", 1722124800L, DOC4, 3, "test4", "d");  // 28 July 2024
 
         List<String> recordType = Arrays.asList("a", "c");
         String orderBy = "views";
@@ -808,7 +894,7 @@ class JDBCMetricsServiceTest {
     @Test
     void reportDocumentFilterIgnoresCase() {
         //given a view of a lower-case document ID
-        insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");
+        insert("view", 1721952000L, DOC1, 1, "test1", "a");
 
         //when the report is filtered on the ID in upper case
         val result = service.getMetricsReport(null, null, null, null, null, DOC1.toUpperCase(), null);
@@ -823,7 +909,7 @@ class JDBCMetricsServiceTest {
      */
     @Test
     void reportDocumentFilterIsAnExactMatch() {
-        insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");
+        insert("view", 1721952000L, DOC1, 1, "test1", "a");
 
         assertThat(service.getMetricsReport(null, null, null, null, null, "abcd0001", null), is(empty()));
         assertThat(service.getMetricsReport(null, null, null, null, null, "_", null), is(empty()));
@@ -837,8 +923,8 @@ class JDBCMetricsServiceTest {
     @Test
     void reportTiesAtTheLimitAreBrokenByDocument() {
         //given two documents with the same number of views, inserted in reverse document order
-        insert("view", 1721952000L, 1722038399L, DOC2, 1, "test2", "b");
-        insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");
+        insert("view", 1721952000L, DOC2, 1, "test2", "b");
+        insert("view", 1721952000L, DOC1, 1, "test1", "a");
 
         //when ordered by views, descending, limited to one
         val result = service.getMetricsReport(null, null, "views", "descending", null, null, 1);
@@ -853,8 +939,8 @@ class JDBCMetricsServiceTest {
      */
     @Test
     void reportUnknownOrderByFallsBackToDocumentOrder() {
-        insert("view", 1721952000L, 1722038399L, DOC1, 5, "test1", "a");
-        insert("view", 1721952000L, 1722038399L, DOC2, 1, "test2", "b");
+        insert("view", 1721952000L, DOC1, 5, "test1", "a");
+        insert("view", 1721952000L, DOC2, 1, "test2", "b");
 
         val result = service.getMetricsReport(null, null, "doc_title; DROP TABLE metrics.documents --",
             "descending", null, null, null);
@@ -876,8 +962,8 @@ class JDBCMetricsServiceTest {
                 SELECT gen_random_uuid(), 'bulk', 'dataset' FROM generate_series(1, 1001)
                 RETURNING document_id
             )
-            INSERT INTO metrics.metric_counts (document_id, metric_type, counted_from, counted_until, amount)
-            SELECT d.document_id, 'view', timestamptz '2024-07-26', timestamptz '2024-07-27', 1 FROM d
+            INSERT INTO metrics.metric_counts (document_id, metric_type, counted_on, amount)
+            SELECT d.document_id, 'view', timestamptz '2024-07-26 00:00Z', 1 FROM d
             """);
 
         assertThat(service.getMetricsReport(null, null, null, null, null, null, null), hasSize(100));
@@ -889,29 +975,33 @@ class JDBCMetricsServiceTest {
     /** A backslash can never turn a document filter into a match: it is not part of a valid ID. */
     @Test
     void reportDocumentFilterTreatsBackslashLiterally() {
-        insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");
+        insert("view", 1721952000L, DOC1, 1, "test1", "a");
 
         assertThat(service.getMetricsReport(null, null, null, null, null, "\\a", null), is(empty()));
         assertThat(service.getMetricsReport(null, null, null, null, null, "abcd\\0001", null), is(empty()));
     }
 
-    /** endDate alone: a window must end, and start, on or before it. Binds two OffsetDateTimes. */
+    /**
+     * endDate alone is exclusive, as MetricsReportController passes it: the start of the day after the last
+     * day wanted. The day before it is included; the day starting exactly on it is not.
+     */
     @Test
-    void reportEndDateOnlyExcludesLaterWindows() {
-        insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");   // 26 July 2024
-        insert("view", 1722124800L, 1722211199L, DOC2, 2, "test2", "b");   // 28 July 2024
-        insert("view", 1722038400L, 1722211199L, DOC3, 3, "test3", "c");   // 27-28 July, straddles the end
+    void reportEndDateOnlyExcludesLaterDays() {
+        insert("view", 1721952000L, DOC1, 1, "test1", "a");   // 26 July 2024
+        insert("view", 1722038400L, DOC3, 3, "test3", "c");   // 27 July 2024, the last day wanted
+        insert("view", 1722124800L, DOC2, 2, "test2", "b");   // 28 July 2024, starts on the bound
 
-        val result = service.getMetricsReport(null, Instant.parse("2024-07-27T23:59:59Z"), null, null, null, null, null);
+        val result = service.getMetricsReport(null, Instant.parse("2024-07-28T00:00:00Z"), null, null, null, null, null);
 
-        assertThat(result.toString(), equalTo("[" + row(DOC1, "test1", "a", 1, 0) + "]"));
+        assertThat(result.toString(), equalTo("[" + row(DOC1, "test1", "a", 1, 0) + ", "
+            + row(DOC3, "test3", "c", 3, 0) + "]"));
     }
 
     /** startDate alone excludes a window that started before it, even if it ends after. */
     @Test
     void reportStartDateOnlyExcludesEarlierWindows() {
-        insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");   // 26 July 2024
-        insert("view", 1722038400L, 1722124799L, DOC2, 2, "test2", "b");   // 27 July 2024
+        insert("view", 1721952000L, DOC1, 1, "test1", "a");   // 26 July 2024
+        insert("view", 1722038400L, DOC2, 2, "test2", "b");   // 27 July 2024
 
         val result = service.getMetricsReport(Instant.parse("2024-07-27T00:00:00Z"), null, null, null, null, null, null);
 
@@ -921,9 +1011,9 @@ class JDBCMetricsServiceTest {
     /** recordType IN on its own, with one value and with several; an empty list means no filter. */
     @Test
     void reportRecordTypeFilterOnItsOwn() {
-        insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "dataset");
-        insert("view", 1721952000L, 1722038399L, DOC2, 1, "test2", "service");
-        insert("view", 1721952000L, 1722038399L, DOC3, 1, "test3", "aggregate");
+        insert("view", 1721952000L, DOC1, 1, "test1", "dataset");
+        insert("view", 1721952000L, DOC2, 1, "test2", "service");
+        insert("view", 1721952000L, DOC3, 1, "test3", "aggregate");
 
         assertThat(service.getMetricsReport(null, null, null, null, List.of("service"), null, null).toString(),
             equalTo("[" + row(DOC2, "test2", "service", 1, 0) + "]"));
@@ -936,8 +1026,8 @@ class JDBCMetricsServiceTest {
     /** Ordering is ascending unless it is exactly "descending". */
     @Test
     void reportOrderingIsAscendingUnlessDescending() {
-        insert("download", 1721952000L, 1722038399L, DOC1, 5, "test1", "a");
-        insert("download", 1721952000L, 1722038399L, DOC2, 1, "test2", "b");
+        insert("download", 1721952000L, DOC1, 5, "test1", "a");
+        insert("download", 1721952000L, DOC2, 1, "test2", "b");
 
         val expected = "[" + row(DOC2, "test2", "b", 0, 1) + ", " + row(DOC1, "test1", "a", 0, 5) + "]";
         assertThat(service.getMetricsReport(null, null, "downloads", null, null, null, null).toString(), equalTo(expected));
@@ -948,7 +1038,7 @@ class JDBCMetricsServiceTest {
     /** A limit of zero is honoured (returns nothing), not treated as "no limit". */
     @Test
     void reportLimitOfZeroReturnsNothing() {
-        insert("view", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");
+        insert("view", 1721952000L, DOC1, 1, "test1", "a");
 
         assertThat(service.getMetricsReport(null, null, null, null, null, null, 0), is(empty()));
     }
@@ -956,11 +1046,11 @@ class JDBCMetricsServiceTest {
     /** Every filter at once: each bound parameter has the type PostgreSQL expects in its position. */
     @Test
     void reportAppliesEveryFilterTogether() {
-        insert("view", 1721952000L, 1722038399L, DOC1, 4, "test1", "a");      // in range, type a
-        insert("download", 1721952000L, 1722038399L, DOC1, 1, "test1", "a");
-        insert("view", 1721952000L, 1722038399L, DOC2, 9, "test2", "b");      // wrong type
-        insert("view", 1722124800L, 1722211199L, DOC3, 9, "test3", "a");      // out of range
-        insert("view", 1721952000L, 1722038399L, DOC4, 2, "test4", "a");      // in range, type a, other document
+        insert("view", 1721952000L, DOC1, 4, "test1", "a");      // in range, type a
+        insert("download", 1721952000L, DOC1, 1, "test1", "a");
+        insert("view", 1721952000L, DOC2, 9, "test2", "b");      // wrong type
+        insert("view", 1722124800L, DOC3, 9, "test3", "a");      // out of range
+        insert("view", 1721952000L, DOC4, 2, "test4", "a");      // in range, type a, other document
 
         val result = service.getMetricsReport(
             Instant.parse("2024-07-26T00:00:00Z"), Instant.parse("2024-07-27T23:59:59Z"),
@@ -1130,12 +1220,10 @@ class JDBCMetricsServiceTest {
         clock.advance(Duration.ofMinutes(20));
         freshService.flushOnShutdown();
 
-        //then the partial window was written rather than dropped, contiguous with the hourly one
-        val t0 = bootedAt.getEpochSecond();
-        assertThat(getWindows("view"), contains(
-            contains(t0, t0 + 3600),
-            contains(t0 + 3600, t0 + 3600 + 1200)));
-        assertThat(getWindows("download"), contains(contains(t0 + 3600, t0 + 3600 + 1200)));
+        //then the partial window was added to that day's row rather than dropped
+        assertThat(getWindows("view"), contains(day("2026-10-19")));
+        assertThat(getWindows("download"), contains(day("2026-10-19")));
+        assertThat(getDocumentsAndAmounts("view"), contains(contains(TEST_DOCUMENT, 3)));
         assertThat(freshService.totalViews(TEST_DOCUMENT), equalTo(3));
         assertThat(freshService.totalDownloads(TEST_DOCUMENT), equalTo(1));
     }
@@ -1447,12 +1535,18 @@ class JDBCMetricsServiceTest {
             (rs, i) -> List.<Object>of(rs.getString(1), rs.getInt(2)), metricType);
     }
 
-    private List<List<Long>> getWindows(String metricType) {
+    /** counted_on of each row, in epoch seconds. */
+    private List<Long> getWindows(String metricType) {
         return jdbc.query("""
-                SELECT extract(epoch FROM counted_from)::bigint, extract(epoch FROM counted_until)::bigint
-                FROM metrics.metric_counts WHERE metric_type = ? ORDER BY counted_from
+                SELECT floor(extract(epoch FROM counted_on))::bigint
+                FROM metrics.metric_counts WHERE metric_type = ? ORDER BY counted_on
                 """,
-            (rs, i) -> List.of(rs.getLong(1), rs.getLong(2)), metricType);
+            (rs, i) -> rs.getLong(1), metricType);
+    }
+
+    /** counted_on of the daily row for {@code isoDate}, in epoch seconds. */
+    private static Long day(String isoDate) {
+        return java.time.LocalDate.parse(isoDate).atStartOfDay().toEpochSecond(ZoneOffset.UTC);
     }
 
     private List<List<Object>> getTitleAndType() {
@@ -1460,12 +1554,13 @@ class JDBCMetricsServiceTest {
             (rs, i) -> List.<Object>of(rs.getString(1), rs.getString(2)));
     }
 
-    private void insert(String metricType, long from, long until, String document, int amount, String title, String type) {
+    /** One daily row on the UTC day starting at {@code day} (epoch seconds, 00:00:00 UTC). */
+    private void insert(String metricType, long day, String document, int amount, String title, String type) {
         val id = UUID.fromString(document);
         jdbc.update("INSERT INTO metrics.documents (document_id, doc_title, record_type) VALUES (?, ?, ?) ON CONFLICT DO NOTHING",
             id, title, type);
-        jdbc.update("INSERT INTO metrics.metric_counts (document_id, metric_type, counted_from, counted_until, amount) VALUES (?, ?, ?, ?, ?)",
-            id, metricType, at(from), at(until), amount);
+        jdbc.update("INSERT INTO metrics.metric_counts (document_id, metric_type, counted_on, amount) VALUES (?, ?, ?, ?)",
+            id, metricType, at(day), amount);
     }
 
     private void seedBackgroundRows() {
@@ -1475,8 +1570,8 @@ class JDBCMetricsServiceTest {
                 SELECT gen_random_uuid(), 'background', 'dataset' FROM generate_series(1, 200)
                 RETURNING document_id
             )
-            INSERT INTO metrics.metric_counts (document_id, metric_type, counted_from, counted_until, amount)
-            SELECT d.document_id, t.metric_type, ts, ts + interval '1 hour', 1
+            INSERT INTO metrics.metric_counts (document_id, metric_type, counted_on, amount)
+            SELECT d.document_id, t.metric_type, ts, 1
             FROM d
             CROSS JOIN (VALUES ('view'), ('download')) AS t(metric_type)
             CROSS JOIN generate_series(timestamptz '2024-01-01', timestamptz '2024-01-02', interval '1 hour') AS ts

@@ -34,6 +34,7 @@ import uk.ac.ceh.gateway.catalogue.repository.DocumentRepository;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.*;
@@ -84,9 +85,17 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
             record_type = coalesce(EXCLUDED.record_type, documents.record_type),
             removed_at  = CASE WHEN EXCLUDED.doc_title IS NULL THEN documents.removed_at END
         """;
+    /**
+     * One row per document, metric type and UTC day. The hourly sync adds its count to that day's row;
+     * concurrent writers are serialised by the row lock taken by ON CONFLICT, so no increment is lost.
+     * The conflict target is the unique index ux_metric_counts_document_type_day: created by
+     * 01_daily_metric_counts.sql on existing data, or by V2__daily_metric_counts.sql on an empty table.
+     */
     private static final String INSERT_COUNT = """
-        INSERT INTO metrics.metric_counts (document_id, metric_type, counted_from, counted_until, amount)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO metrics.metric_counts (document_id, metric_type, counted_on, amount)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT (document_id, metric_type, counted_on)
+        DO UPDATE SET amount = metric_counts.amount + EXCLUDED.amount
         """;
     static final String TOTAL_STATEMENT =
         "SELECT coalesce(sum(amount), 0) FROM metrics.metric_counts WHERE document_id = ? AND metric_type = ?";
@@ -550,11 +559,11 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
                 upsert.setString(2, title);
                 upsert.setString(3, recordType);
                 upsert.executeUpdate();
+                val day = countedDay(windowEnd);
                 insert.setObject(1, id);
                 insert.setString(2, metricType);
-                insert.setObject(3, at(windowStart));
-                insert.setObject(4, at(windowEnd));
-                insert.setInt(5, amount);
+                insert.setObject(3, countedOn(day));
+                insert.setInt(4, amount);
                 insert.executeUpdate();
                 connection.commit();
             } catch (SQLException e) {
@@ -567,8 +576,18 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
         });
     }
 
-    private static OffsetDateTime at(long epochSecond) {
-        return Instant.ofEpochSecond(epochSecond).atOffset(ZoneOffset.UTC);
+    /**
+     * The UTC day a sync window is counted in: the day of its end, so a window
+     * crossing midnight goes to the later day. The window end is exclusive, so a window ending exactly at
+     * 00:00:00 belongs to the day before.
+     */
+    static LocalDate countedDay(long windowEndEpochSecond) {
+        return Instant.ofEpochSecond(windowEndEpochSecond).minusNanos(1_000).atOffset(ZoneOffset.UTC).toLocalDate();
+    }
+
+    /** {@code counted_on} of a daily row: 00:00:00 UTC of that day. */
+    static OffsetDateTime countedOn(LocalDate day) {
+        return day.atStartOfDay().atOffset(ZoneOffset.UTC);
     }
 
     private static Optional<UUID> uuid(String document) {
@@ -599,13 +618,14 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
 
         List<Object> params = new ArrayList<>();
         StringBuilder where = new StringBuilder("TRUE");
+        // Each row is a whole UTC day, identified by counted_on (00:00:00 UTC). startDate is inclusive and
+        // endDate exclusive: MetricsReportController passes the start of the day after the last one.
         if (startDate != null) {
-            where.append(" AND m.counted_from >= ?");
+            where.append(" AND m.counted_on >= ?");
             params.add(startDate.atOffset(ZoneOffset.UTC));
         }
         if (endDate != null) {
-            where.append(" AND m.counted_until <= ? AND m.counted_from <= ?");
-            params.add(endDate.atOffset(ZoneOffset.UTC));
+            where.append(" AND m.counted_on < ?");
             params.add(endDate.atOffset(ZoneOffset.UTC));
         }
         if (recordType != null && !recordType.isEmpty()) {
