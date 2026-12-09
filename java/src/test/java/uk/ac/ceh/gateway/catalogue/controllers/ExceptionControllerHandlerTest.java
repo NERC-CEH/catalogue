@@ -1,6 +1,10 @@
 package uk.ac.ceh.gateway.catalogue.controllers;
 
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import lombok.val;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +20,9 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import uk.ac.ceh.gateway.catalogue.auth.oidc.WithMockCatalogueUser;
 import uk.ac.ceh.gateway.catalogue.config.DevelopmentUserStoreConfig;
 import uk.ac.ceh.gateway.catalogue.config.SecurityConfigCrowd;
@@ -66,9 +73,24 @@ class ExceptionControllerHandlerTest {
     @Autowired
     private Environment env;
 
+    private ListAppender<ILoggingEvent> logAppender;
+
     @BeforeEach
     public void setup() {
         this.controller = new ExceptionControllerHandler(env);
+        logAppender = new ListAppender<>();
+        logAppender.start();
+        ((Logger) LoggerFactory.getLogger(ExceptionControllerHandler.class)).addAppender(logAppender);
+    }
+
+    @AfterEach
+    public void tearDown() {
+        ((Logger) LoggerFactory.getLogger(ExceptionControllerHandler.class)).detachAppender(logAppender);
+        RequestContextHolder.resetRequestAttributes();
+    }
+
+    private String lastLoggedMessage() {
+        return logAppender.list.getLast().getFormattedMessage();
     }
 
     @Test
@@ -340,5 +362,40 @@ class ExceptionControllerHandlerTest {
             ((ErrorResponse) response.getBody()).getMessage(),
             equalTo("Solr did not respond as expected")
         );
+    }
+
+    @Test
+    @DisplayName("A bare 400 is logged with the request method and URI, query string included")
+    public void badRequestLogLineIncludesRequestUri() {
+        //Given
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/eidc/documents");
+        request.setQueryString("page=99&sort=jam");
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+        // Spring's own handlers can pass a null body, which is what logged the untraceable bare
+        // "400 BAD_REQUEST" lines seen in production (2026-12-09)
+        Exception ex = new IllegalStateException("bad parameter");
+
+        //When
+        ResponseEntity<Object> response = controller.handleExceptionInternal(ex, null, new HttpHeaders(), BAD_REQUEST, null);
+
+        //Then
+        assertThat(response.getStatusCode(), equalTo(BAD_REQUEST));
+        assertThat(lastLoggedMessage(), equalTo("400 BAD_REQUEST [GET /eidc/documents?page=99&sort=jam]"));
+        assert response.getBody() != null;
+        assertThat(((ErrorResponse) response.getBody()).getMessage(), not(containsString("/eidc/documents")));
+    }
+
+    @Test
+    @DisplayName("A 400 raised outside a request is still logged, without a URI")
+    public void badRequestLogLineWithoutRequestContext() {
+        //Given
+        RequestContextHolder.resetRequestAttributes();
+        InvalidSortFieldException ex = new InvalidSortFieldException("Unknown sort field: jam");
+
+        //When
+        controller.handleInvalidSortFieldException(ex);
+
+        //Then
+        assertThat(lastLoggedMessage(), equalTo("Unknown sort field: jam"));
     }
 }
