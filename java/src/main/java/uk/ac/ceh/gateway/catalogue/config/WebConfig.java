@@ -215,6 +215,18 @@ public class WebConfig implements WebMvcConfigurer {
         return new MessageConverterWritingService(allMessageConverters);
     }
 
+    /**
+     * First in the chain so it reads Accept-Language before Spring's RequestContextFilter does; see
+     * {@link AcceptLanguageLimitFilter}.
+     */
+    @Bean
+    public FilterRegistrationBean<AcceptLanguageLimitFilter> acceptLanguageLimitFilter() {
+        FilterRegistrationBean<AcceptLanguageLimitFilter> registrationBean
+            = new FilterRegistrationBean<>(new AcceptLanguageLimitFilter());
+        registrationBean.setOrder(Ordered.HIGHEST_PRECEDENCE);
+        return registrationBean;
+    }
+
     @Bean
     public FilterRegistrationBean<WmsFormatParameterFilter> wmsFormatParameterFilter() {
         FilterRegistrationBean<WmsFormatParameterFilter> registrationBean
@@ -274,6 +286,11 @@ public class WebConfig implements WebMvcConfigurer {
          * a media type can just append ?format=json to url
          */
         configurer
+            // The Accept header is still read: this swaps Spring's own header strategy for one that
+            // drops duplicate media ranges. As the default strategy it runs after ?format=, exactly
+            // where the header strategy ran (see DeduplicatingAcceptHeaderStrategy).
+            .ignoreAcceptHeader(true)
+            .defaultContentTypeStrategy(new DeduplicatingAcceptHeaderStrategy())
             .favorParameter(true)
             .mediaType(BIBTEX_SHORT, BIBTEX)
             .mediaType(CSV_SHORT, TEXT_CSV)

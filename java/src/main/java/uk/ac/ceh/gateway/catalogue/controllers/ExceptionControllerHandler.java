@@ -93,11 +93,15 @@ public class ExceptionControllerHandler extends ResponseEntityExceptionHandler {
      */
     private static String currentRequestDescription() {
         if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
-            HttpServletRequest request = attributes.getRequest();
-            String query = request.getQueryString();
-            return " [" + request.getMethod() + " " + request.getRequestURI() + (query != null ? "?" + query : "") + "]";
+            return describe(attributes.getRequest());
         }
         return "";
+    }
+
+    /** A request's method and URI, query string included, as " [GET /path?q]", for log lines. */
+    public static String describe(HttpServletRequest request) {
+        String query = request.getQueryString();
+        return " [" + request.getMethod() + " " + request.getRequestURI() + (query != null ? "?" + query : "") + "]";
     }
 
     private ResponseEntity<Object> handleExceptionInternal(Exception ex, Object body, HttpStatus status) {

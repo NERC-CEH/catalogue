@@ -1494,4 +1494,28 @@ class DocumentControllerTest extends AbstractMvcTest {
             .andExpect(status().isInternalServerError())
             .andExpect(jsonPath("$.message").value("Failed to obtain datacite metadata"));
     }
+
+    /**
+     * An Accept header naming the all-types wildcard twice at different q-values (0.9 and 0.8) pairs
+     * it with every media type a record can be written as once per q-value. With 28 such types that
+     * was 56 candidates, over Spring's limit of 50 in MimeTypeUtils.sortBySpecificity, so the read
+     * failed with a 500 (seen in production, 2026-12-09). The response must match a single wildcard.
+     */
+    @ParameterizedTest(name = "[{index}] Accept: {0}")
+    @ValueSource(strings = {"*/*;q=0.9, */*;q=0.8", "text/plain, */*;q=0.9, */*;q=0.8"})
+    @SneakyThrows
+    void duplicateWildcardAcceptIsServedAsASingleWildcard(String accept) {
+        //given
+        givenRecordCanBeRendered(geminiFixture());
+        val singleWildcardType = mvc.perform(get("/documents/{id}", id).header(HttpHeaders.ACCEPT, "*/*;q=0.9"))
+            .andExpect(status().isOk())
+            .andReturn().getResponse().getContentType();
+
+        //when
+        mvc.perform(get("/documents/{id}", id).header(HttpHeaders.ACCEPT, accept))
+
+        //then
+            .andExpect(status().isOk())
+            .andExpect(content().contentType(singleWildcardType));
+    }
 }
