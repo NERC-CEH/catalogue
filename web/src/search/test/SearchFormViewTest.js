@@ -119,6 +119,101 @@ describe('Test SearchFormView', () => {
     })
   })
 
+  /*
+   * dri-one #569: the swap between the input and the textarea animates the box's height
+   * rather than jumping. Which control is live still changes at once (the tests above).
+   */
+  describe('term box resize animation', () => {
+    const fullHeight = (control) => {
+      const saved = control.style.cssText
+      control.style.cssText = ''
+      const height = control.offsetHeight
+      control.style.cssText = saved
+      return height
+    }
+
+    afterEach(() => vi.restoreAllMocks())
+
+    it('grows the textarea from the height of the input it replaces', () => {
+      const inputHeight = input()[0].offsetHeight
+
+      model.set('semantic', true)
+
+      const style = textarea()[0].style
+      expect(style.transition).toContain('height')
+      expect(style.height).toBe(`${fullHeight(textarea()[0])}px`)
+      expect(fullHeight(textarea()[0])).toBeGreaterThan(inputHeight)
+    })
+
+    it('shrinks back into the input when semantic mode is turned off', () => {
+      model.set('semantic', true)
+      textarea()[0].dispatchEvent(new TransitionEvent('transitionend', { propertyName: 'height' }))
+      const textareaHeight = textarea()[0].offsetHeight
+
+      model.set('semantic', false)
+
+      expect(input()[0].style.transition).toContain('height')
+      expect(textareaHeight).toBeGreaterThan(fullHeight(input()[0]))
+    })
+
+    it('hands the height back to the stylesheet once the animation ends', () => {
+      model.set('semantic', true)
+
+      textarea()[0].dispatchEvent(new TransitionEvent('transitionend', { propertyName: 'height' }))
+
+      expect(textarea()[0].style.height).toBe('')
+      expect(textarea()[0].style.transition).toBe('')
+    })
+
+    it('ignores the end of an unrelated transition', () => {
+      model.set('semantic', true)
+
+      textarea()[0].dispatchEvent(new TransitionEvent('transitionend', { propertyName: 'border-color' }))
+
+      expect(textarea()[0].style.transition).toContain('height')
+    })
+
+    it('ends the animation even if transitionend never fires', () => {
+      vi.useFakeTimers()
+      try {
+        model.set('semantic', true)
+
+        vi.advanceTimersByTime(1000)
+
+        expect(textarea()[0].style.height).toBe('')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('leaves no inline height on a control hidden mid animation', () => {
+      model.set('semantic', true)
+
+      model.set('semantic', false)
+
+      expect(textarea()[0].style.height).toBe('')
+      expect(textarea()[0].style.transition).toBe('')
+    })
+
+    it('does not animate when the page loads already in semantic mode', () => {
+      build({ semantic: true })
+
+      expect(textarea()[0].style.height).toBe('')
+      expect(textarea()[0].style.transition).toBe('')
+    })
+
+    it('does not animate when the user prefers reduced motion', () => {
+      vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+        matches: query === '(prefers-reduced-motion: reduce)'
+      }))
+
+      model.set('semantic', true)
+
+      expect(textarea()[0].style.height).toBe('')
+      expect(textarea()[0].style.transition).toBe('')
+    })
+  })
+
   describe('semantic mode query submission', () => {
     beforeEach(() => {
       model.set({ semantic: true, term: 'rivers' })

@@ -60,16 +60,16 @@
           </div>
         </div>
         <#if semanticEnabled>
-        <#--
-          Enter runs a semantic search and Shift+Enter starts a new line (SearchFormView).
-          A textarea gives no hint of that, so say it. Only shown in semantic mode (search.scss).
-        -->
-        <div id="semanticKeyHint" class="form-text semantic-key-hint">Enter to search · Shift+Enter for a new line</div>
-        <div class="mt-2">
+        <div class="search-options">
           <div class="form-check form-switch">
             <input class="form-check-input" type="checkbox" id="semanticSearch" name="semantic" value="true">
             <label class="form-check-label" for="semanticSearch">Semantic search <span class="text-body-secondary">— search by meaning</span></label>
           </div>
+          <#--
+            Enter runs a semantic search and Shift+Enter starts a new line (SearchFormView).
+            A textarea gives no hint of that, so say it. Only shown in semantic mode (search.scss).
+          -->
+          <div id="semanticKeyHint" class="form-text semantic-key-hint">Enter to search · Shift+Enter for a new line</div>
         </div>
         </#if>
       </form>

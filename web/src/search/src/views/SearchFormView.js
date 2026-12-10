@@ -1,5 +1,8 @@
 import Backbone from 'backbone'
 
+// How long the term box takes to grow into the semantic textarea, or shrink back
+const TERM_RESIZE_MS = 200
+
 export default Backbone.View.extend({
 
   events: {
@@ -15,7 +18,8 @@ export default Backbone.View.extend({
   initialize () {
     this.listenTo(this.model, 'change:term', this.updateDisplayedTerm)
     this.listenTo(this.model, 'change:semantic', this.updateSemanticCheckbox)
-    this.listenTo(this.model, 'change:semantic', this.updateTermControl)
+    // Only a toggle animates: on page load the form simply starts in the right mode
+    this.listenTo(this.model, 'change:semantic', () => this.updateTermControl({ animate: true }))
 
     // The model may already carry state read out of the query string, so bring the
     // form into line with it before the user touches anything
@@ -153,16 +157,72 @@ export default Backbone.View.extend({
      * single line input for a multi row textarea (and back again). The term typed
      * so far is carried across so that toggling the checkbox never loses it.
      */
-  updateTermControl () {
+  updateTermControl ({ animate = false } = {}) {
     const semantic = this.isSemantic()
     const term = this.getDisplayedTerm() || ''
+    const outgoing = this.activeTermControl()[0]
+    const fromHeight = outgoing ? outgoing.offsetHeight : 0
+
+    // A toggle made mid animation leaves the control being hidden with an inline height it
+    // would otherwise keep: a hidden element fires no transitionend to clear it
+    this.$("[name='term']").each((i, control) => this.clearTermHeight(control))
 
     this.toggleTermControl(this.$("input[name='term']"), !semantic)
     this.toggleTermControl(this.$("textarea[name='term']"), semantic)
     this.setDisplayedTerm(term)
+    if (animate) { this.growTermControl(this.activeTermControl()[0], fromHeight) }
 
     this.$el.toggleClass('semantic-mode', semantic)
     if (!semantic) { this.setTermPending(false) }
+  },
+
+  /*
+     * Grow (or shrink) the control just swapped in from the height of the one it replaced
+     * to its own, so the switch between the one line input and the four row textarea
+     * reads as the box changing size rather than a jump. The swap itself has already
+     * happened -- which control is live never waits on the animation -- only the height
+     * catches up.
+     *
+     * The transition goes on inline and comes off at the end, so Bootstrap's own
+     * .form-control transitions (border colour, focus ring) are untouched the rest of the
+     * time. Ending the height on '' hands it back to the stylesheet, which is the size it
+     * has just animated to, so there is no jump at the end either.
+     */
+  growTermControl (control, fromHeight) {
+    if (!control || !fromHeight) { return }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { return }
+    const toHeight = control.offsetHeight
+    if (toHeight === fromHeight) { return }
+
+    // The stacked icon and label make the button taller than the one line input, which
+    // would hold the box at the button's height until the textarea caught up (search.scss)
+    this.$el.addClass('term-resizing')
+    control.style.height = `${fromHeight}px`
+    control.getBoundingClientRect() // commit the start height before the transition goes on
+    control.style.transition = `height ${TERM_RESIZE_MS}ms ease-in-out`
+    control.style.height = `${toHeight}px`
+
+    control.termResizeDone = (e) => {
+      if (e && e.propertyName !== 'height') { return }
+      this.clearTermHeight(control)
+    }
+    control.addEventListener('transitionend', control.termResizeDone)
+    // transitionend never fires if the transition is cut short (the tab hidden, say)
+    control.termResizeTimer = setTimeout(control.termResizeDone, TERM_RESIZE_MS + 100)
+  },
+
+  /*
+     * End any height animation on the control, now, and hand its height back to the stylesheet
+     */
+  clearTermHeight (control) {
+    clearTimeout(control.termResizeTimer)
+    if (control.termResizeDone) {
+      control.removeEventListener('transitionend', control.termResizeDone)
+      delete control.termResizeDone
+    }
+    control.style.height = ''
+    control.style.transition = ''
+    this.$el.removeClass('term-resizing')
   },
 
   toggleTermControl ($control, active) {
