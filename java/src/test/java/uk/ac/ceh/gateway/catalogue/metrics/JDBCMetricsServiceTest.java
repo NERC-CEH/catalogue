@@ -1654,7 +1654,7 @@ class JDBCMetricsServiceTest {
     @Test
     @SneakyThrows
     void reportPutsTheConnectionsNetworkTimeoutBack() {
-        insert("view", 1722038400L, 1722124799L, DOC1, 1, "test1", "a");
+        insert("view", 1722038400L, DOC1, 1, "test1", "a");
         Connection connection = postgresDataSource.getConnection();
         try {
             connection.setNetworkTimeout(Runnable::run, 10_000);
