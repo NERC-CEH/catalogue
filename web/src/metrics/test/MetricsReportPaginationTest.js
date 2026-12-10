@@ -148,5 +148,4 @@ describe('MetricsReportResults pagination', () => {
   it('falls back to the default maximum when the page has no limit', () => {
     expect(maxRecordsOnPage()).toBe(DEFAULT_MAX_RECORDS)
   })
-
 })
