@@ -657,10 +657,13 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
     /**
      * Runs the report with its own, longer limits ({@link #REPORT_QUERY_TIMEOUT},
      * {@link #REPORT_NETWORK_TIMEOUT}) rather than the pool's socketTimeout, then puts the connection's
-     * network timeout back so the pooled connection keeps the pool's short one. (Hikari also resets it
-     * on return to the pool; this does not rely on that.)
+     * network timeout back so the pooled connection keeps the pool's short one.
+     *
+     * <p>If the network timeout fires, pgjdbc closes the connection and putting the timeout back throws
+     * too. That failure is logged and dropped, so the report's own exception (the real cause) is the one
+     * thrown; Hikari resets the timeout when the connection returns to the pool anyway.</p>
      */
-    private static List<Map<String, String>> runReport(java.sql.Connection connection, String sql, Object[] args)
+    static List<Map<String, String>> runReport(java.sql.Connection connection, String sql, Object[] args)
         throws SQLException {
         int networkTimeout = connection.getNetworkTimeout();
         connection.setNetworkTimeout(Runnable::run, (int) REPORT_NETWORK_TIMEOUT.toMillis());
@@ -673,7 +676,11 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
                 return new RowMapperResultSetExtractor<>(new ReportMapper()).extractData(rs);
             }
         } finally {
-            connection.setNetworkTimeout(Runnable::run, networkTimeout);
+            try {
+                connection.setNetworkTimeout(Runnable::run, networkTimeout);
+            } catch (SQLException e) {
+                log.warn("Could not put the connection's network timeout back after the metrics report", e);
+            }
         }
     }
 

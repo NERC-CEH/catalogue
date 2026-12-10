@@ -69,7 +69,17 @@ export const PAGE_LENGTHS = [10, 25, 50, 100]
  * it again with 2 fewer buttons, until it fits or is down to 1. From Number.MAX_SAFE_INTEGER that is
  * never, and the call stack overflowed.
  */
-export const MAX_PAGES = Math.ceil(DEFAULT_MAX_RECORDS / Math.min(...PAGE_LENGTHS))
+export const maxPages = maxRecords => Math.ceil(maxRecords / Math.min(...PAGE_LENGTHS))
+
+/**
+ * The most documents a report can have: the "No. of records" input's max, which the page sets from the
+ * server's limit (MetricsService.MAX_REPORT_LIMIT), as MetricsReportForm.maxRecords() reads it, so
+ * raising the server's limit raises this too. DEFAULT_MAX_RECORDS if the page has no such input.
+ */
+export function maxRecordsOnPage () {
+  const max = parseInt($('input[name=noOfRecords]').attr('max'), 10)
+  return Number.isInteger(max) && max > 0 ? max : DEFAULT_MAX_RECORDS
+}
 export const NO_RECORDS = 'No records match these filters.'
 export const LOADING_RECORDS = 'Loading results…'
 
@@ -84,17 +94,9 @@ const COLUMNS = ['document', 'docTitle', 'recordType', 'views', 'downloads']
 export default Backbone.View.extend({
 
   initialize () {
-    // The page is rendered with the first report's rows (so it works without JS): read them before
-    // DataTables takes over the table
-    this.model.set({
-      metricsReport: Array.from(this.$('tbody tr')).filter(tr => tr.querySelectorAll('td').length === 5).map(tr => {
-        const [document, docTitle, recordType, views, downloads] = Array.from(tr.querySelectorAll('td'), td => td.textContent.trim())
-        return { document, docTitle, recordType, views, downloads }
-      })
-    }, { silent: true })
-
     this.dataTable = new DataTable(this.el, {
-      data: this.model.get('metricsReport') || [],
+      // The page renders no rows: the first report is fetched once the page has loaded
+      data: [],
       columns: COLUMNS.map(name => ({
         data: name,
         // DataTables writes cells as HTML and titles come from depositors: show them as text
@@ -125,7 +127,7 @@ export default Backbone.View.extend({
           className: 'results__footer mt-3',
           features: [{
             // Every page number, with no "…": the container keeps the search page's window of them
-            paging: { type: 'simple_numbers', buttons: MAX_PAGES, boundaryNumbers: false }
+            paging: { type: 'simple_numbers', buttons: maxPages(maxRecordsOnPage()), boundaryNumbers: false }
           }]
         }
       },

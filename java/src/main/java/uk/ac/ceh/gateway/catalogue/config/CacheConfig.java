@@ -80,7 +80,7 @@ public class CacheConfig implements CachingConfigurer {
         // still keeping the counts visibly current. Bounded well above the ~2900 record corpus so the
         // whole working set stays warm.
         List.of(JDBCMetricsService.VIEW_TOTALS_CACHE, JDBCMetricsService.DOWNLOAD_TOTALS_CACHE).forEach(cache ->
-            cacheManager.registerCustomCache(cache, expireAfterWrite(7000, Duration.ofMinutes(10)).build()));
+            cacheManager.registerCustomCache(cache, expireAfterWrite(6000, Duration.ofMinutes(10)).build()));
 
         // Free-text keyword to vocabulary concept, resolved once per URI-less keyword while a
         // record renders as RDF (dri-one #321). Without this a record with twenty free-text

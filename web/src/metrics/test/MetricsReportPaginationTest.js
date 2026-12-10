@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import $ from 'jquery'
 import MetricsReportApp from '../src/MetricsReportApp'
-import MetricsReportResults, { NO_RECORDS, PAGE_BUTTONS, PAGE_LENGTH } from '../src/MetricsReportResults'
+import MetricsReportResults, { NO_RECORDS, PAGE_BUTTONS, PAGE_LENGTH, maxPages, maxRecordsOnPage } from '../src/MetricsReportResults'
+import { DEFAULT_MAX_RECORDS } from '../src/MetricsReportForm'
 
 /** The server returns every row of the report; the table shows them a page at a time. */
 describe('MetricsReportResults pagination', () => {
@@ -134,13 +135,18 @@ describe('MetricsReportResults pagination', () => {
     expect(results.$('tbody td').eq(1).text()).toBe('<b>bold</b>')
   })
 
-  it('pages the rows the page was rendered with', () => {
-    results.remove()
-    const rendered = rows(30).map(r =>
-      `<tr><td>${r.document}</td><td>${r.docTitle}</td><td>${r.recordType}</td><td>${r.views}</td><td>${r.downloads}</td></tr>`).join('')
-    $(document.body).html(tableHtml(rendered))
-    results = new MetricsReportResults({ el: '#mt', model: app })
-    expect(app.get('metricsReport').length).toBe(30)
-    expect(shownIds().length).toBe(PAGE_LENGTH)
+  it('starts empty: the page renders no rows, the first report is fetched', () => {
+    expect(results.dataTable.rows().count()).toBe(0)
   })
+
+  it('asks for every page of the largest report the page allows', () => {
+    $(document.body).append('<input name="noOfRecords" max="5000">')
+    expect(maxRecordsOnPage()).toBe(5000)
+    expect(maxPages(5000)).toBe(500)
+  })
+
+  it('falls back to the default maximum when the page has no limit', () => {
+    expect(maxRecordsOnPage()).toBe(DEFAULT_MAX_RECORDS)
+  })
+
 })

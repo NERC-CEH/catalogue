@@ -105,11 +105,12 @@ describe('Metrics report', () => {
       expect(cells(results)).toEqual(['No records match these filters.'])
     })
 
-    it('does not read a message row on the page as a record', () => {
+    it('does not read rows left on the page as records', () => {
       $('#mt tbody').html('<tr><td colspan="5">No records match these filters.</td></tr>')
-      // eslint-disable-next-line no-new
-      new MetricsReportResults({ el: '#mt', model: app })
+      const results = new MetricsReportResults({ el: '#mt', model: app })
+      // The model keeps its default (no records) and the table starts empty
       expect(app.get('metricsReport')).toEqual([])
+      expect(results.dataTable.rows().count()).toBe(0)
     })
   })
 

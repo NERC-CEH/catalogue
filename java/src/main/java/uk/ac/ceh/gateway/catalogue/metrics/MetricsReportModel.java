@@ -45,12 +45,6 @@ public class MetricsReportModel{
         this.metricsReport = metricsReport;
     }
 
-    /** The page's default "No. of records", from the service so the two cannot drift. Not sent as JSON. */
-    @JsonIgnore
-    public int getDefaultReportLimit() {
-        return MetricsService.DEFAULT_REPORT_LIMIT;
-    }
-
     /** The most rows the report will return, for the page's "No. of records" maximum. Not sent as JSON. */
     @JsonIgnore
     public int getMaxReportLimit() {
