@@ -80,6 +80,10 @@ public class CatalogueMcpTools {
         if (semanticSearcher.isEmpty()) {
             return "{\"error\": \"Semantic search is not configured on this server.\"}";
         }
+        // Embedding a blank query, or "*", costs a Bedrock call and returns arbitrary records (dri-one #570)
+        if (!SemanticSearcher.hasQuery(query)) {
+            return "{\"error\": \"Semantic search needs a natural language query. To list records without one, use searchCatalogue.\"}";
+        }
         String catalogueKey = catalogue != null ? catalogue : CatalogueService.ALL_CATALOGUES_ID;
         SearchResults results = semanticSearcher.get().search(
                 "mcp", CatalogueUser.PUBLIC_USER, query,

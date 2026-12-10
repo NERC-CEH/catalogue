@@ -64,6 +64,18 @@ public class SemanticSearcher {
         log.info("Creating");
     }
 
+    /**
+     * Is there anything to search for by meaning? Not when the term is missing, blank or the
+     * keyword "match everything" {@code *}, which is what the search endpoints default it to:
+     * a KNN query has no equivalent of matching everything, so it would embed the literal string
+     * through Bedrock (a paid call) and return whichever records sit nearest that arbitrary point
+     * (dri-one #570). The search page's {@code SearchApp.isSearchable()} makes a looser check
+     * client side (any non-empty term); this is the one every server-side caller asks.
+     */
+    public static boolean hasQuery(String term) {
+        return term != null && !term.isBlank() && !SearchQuery.DEFAULT_SEARCH_TERM.equals(term.strip());
+    }
+
     public SearchResults search(
             String endpoint,
             CatalogueUser user,
