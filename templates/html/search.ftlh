@@ -50,7 +50,7 @@
             rendered and SearchFormView swaps between them, disabling the one which
             is not in use so that only one 'term' is ever submitted.
           -->
-          <textarea placeholder="Describe what you are looking for, in your own words…" name="term" rows="4" autocomplete="off" aria-label="Search" class="form-control d-none" disabled></textarea>
+          <textarea placeholder="Describe what you are looking for, in your own words…" name="term" rows="4" autocomplete="off" aria-label="Search" aria-describedby="semanticKeyHint" class="form-control d-none" disabled></textarea>
           </#if>
           <div class="input-group-btn">
             <button class="btn" type="submit" aria-label="Search">
@@ -60,10 +60,15 @@
           </div>
         </div>
         <#if semanticEnabled>
+        <#--
+          Enter runs a semantic search and Shift+Enter starts a new line (SearchFormView).
+          A textarea gives no hint of that, so say it. Only shown in semantic mode (search.scss).
+        -->
+        <div id="semanticKeyHint" class="form-text semantic-key-hint">Enter to search · Shift+Enter for a new line</div>
         <div class="mt-2">
           <div class="form-check form-switch">
             <input class="form-check-input" type="checkbox" id="semanticSearch" name="semantic" value="true">
-            <label class="form-check-label" for="semanticSearch">Semantic search</label>
+            <label class="form-check-label" for="semanticSearch">Semantic search <span class="text-body-secondary">— search by meaning</span></label>
           </div>
         </div>
         </#if>

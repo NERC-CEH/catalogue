@@ -7,6 +7,7 @@ export default Backbone.View.extend({
     "change [name='term']": 'handleTyping',
     "paste  [name='term']": 'handleTyping',
     "input  [name='term']": 'handleTyping',
+    "keydown textarea[name='term']": 'handleTextareaKeydown',
     "change [name='semantic']": 'handleSemanticToggle',
     submit: 'handleSubmit'
   },
@@ -56,7 +57,7 @@ export default Backbone.View.extend({
 
   /*
      * The search form has been submitted, either by pressing the search button or
-     * by pressing enter in the keyword box. Stop the browser navigating and commit
+     * by pressing enter in either term box. Stop the browser navigating and commit
      * the displayed term to the model, which normally starts a search by way of the
      * change event.
      *
@@ -72,6 +73,27 @@ export default Backbone.View.extend({
     const alreadyCommitted = this.getDisplayedTerm() === this.model.get('term')
     this.updateTermOnModel()
     if (alreadyCommitted) { this.model.searchNow() }
+  },
+
+  /*
+     * Enter in the semantic textarea runs the search, as it does in the keyword
+     * input, and Shift+Enter is left to insert a new line. A textarea never submits
+     * its form by itself, so without this the button was the only way to search.
+     *
+     * requestSubmit() rather than calling handleSubmit directly, so that Enter goes
+     * through the same submit event as the button and behaves exactly like it.
+     *
+     * An Enter that confirms an IME composition (Japanese, Chinese ...) belongs to
+     * the input method, not to us: searching on it would cost a Bedrock call for a
+     * half typed query. isComposing is the standard flag; keyCode 229 covers Safari,
+     * which fires the confirming keydown after the composition has already ended.
+     */
+  handleTextareaKeydown (e) {
+    const event = e.originalEvent || e
+    if (event.key !== 'Enter' || event.shiftKey) { return }
+    if (event.isComposing || event.keyCode === 229) { return }
+    e.preventDefault()
+    this.el.requestSubmit()
   },
 
   /*

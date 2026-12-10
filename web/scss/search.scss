@@ -172,7 +172,8 @@ main {
             // The button label only appears in semantic mode, where the button is
             // the only way to start a search (the term is deliberately not sent on
             // each keystroke, as every semantic query costs an embedding call).
-            .search-button-label {
+            .search-button-label,
+            .semantic-key-hint {
                 display: none;
             }
 
@@ -190,7 +191,8 @@ main {
                     gap: 0.35em;
                 }
 
-                .search-button-label {
+                .search-button-label,
+                .semantic-key-hint {
                     display: block;
                 }
 
