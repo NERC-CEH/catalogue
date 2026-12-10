@@ -169,10 +169,32 @@ main {
                 }
             }
 
+            // The semantic toggle on the left and, in semantic mode, the keyboard hint
+            // against the right edge of the search box. Wraps on a narrow screen rather
+            // than squeezing the toggle's label.
+            .search-options {
+                display: flex;
+                flex-wrap: wrap;
+                justify-content: space-between;
+                align-items: center;
+                column-gap: 1em;
+                margin-top: 0.5rem;
+
+                .form-check {
+                    margin-bottom: 0;
+                }
+
+                .semantic-key-hint {
+                    margin-top: 0;
+                    margin-left: auto;
+                }
+            }
+
             // The button label only appears in semantic mode, where the button is
             // the only way to start a search (the term is deliberately not sent on
             // each keystroke, as every semantic query costs an embedding call).
-            .search-button-label {
+            .search-button-label,
+            .semantic-key-hint {
                 display: none;
             }
 
@@ -190,8 +212,25 @@ main {
                     gap: 0.35em;
                 }
 
-                .search-button-label {
+                .search-button-label,
+                .semantic-key-hint {
                     display: block;
+                }
+
+                // While the box grows from one line into the textarea, the label stays out:
+                // stacked under the icon it makes the button taller than the one line input,
+                // which jumps the box most of the way before the textarea's own growth shows.
+                // It fades in once the box has room for it (SearchFormView.growTermControl).
+                &.term-resizing .search-button-label {
+                    display: none;
+                }
+
+                .search-button-label {
+                    animation: search-button-label-in 0.15s ease-in;
+
+                    @media (prefers-reduced-motion: reduce) {
+                        animation: none;
+                    }
                 }
 
                 // Bootstrap strips the leading corner radius from every input group child
@@ -547,4 +586,9 @@ main {
             text-decoration: none;
         }
     }
+}
+
+@keyframes search-button-label-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
 }

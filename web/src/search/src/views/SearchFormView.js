@@ -1,5 +1,8 @@
 import Backbone from 'backbone'
 
+// How long the term box takes to grow into the semantic textarea, or shrink back
+const TERM_RESIZE_MS = 200
+
 export default Backbone.View.extend({
 
   events: {
@@ -7,6 +10,7 @@ export default Backbone.View.extend({
     "change [name='term']": 'handleTyping',
     "paste  [name='term']": 'handleTyping',
     "input  [name='term']": 'handleTyping',
+    "keydown textarea[name='term']": 'handleTextareaKeydown',
     "change [name='semantic']": 'handleSemanticToggle',
     submit: 'handleSubmit'
   },
@@ -14,7 +18,8 @@ export default Backbone.View.extend({
   initialize () {
     this.listenTo(this.model, 'change:term', this.updateDisplayedTerm)
     this.listenTo(this.model, 'change:semantic', this.updateSemanticCheckbox)
-    this.listenTo(this.model, 'change:semantic', this.updateTermControl)
+    // Only a toggle animates: on page load the form simply starts in the right mode
+    this.listenTo(this.model, 'change:semantic', () => this.updateTermControl({ animate: true }))
 
     // The model may already carry state read out of the query string, so bring the
     // form into line with it before the user touches anything
@@ -56,7 +61,7 @@ export default Backbone.View.extend({
 
   /*
      * The search form has been submitted, either by pressing the search button or
-     * by pressing enter in the keyword box. Stop the browser navigating and commit
+     * by pressing enter in either term box. Stop the browser navigating and commit
      * the displayed term to the model, which normally starts a search by way of the
      * change event.
      *
@@ -72,6 +77,27 @@ export default Backbone.View.extend({
     const alreadyCommitted = this.getDisplayedTerm() === this.model.get('term')
     this.updateTermOnModel()
     if (alreadyCommitted) { this.model.searchNow() }
+  },
+
+  /*
+     * Enter in the semantic textarea runs the search, as it does in the keyword
+     * input, and Shift+Enter is left to insert a new line. A textarea never submits
+     * its form by itself, so without this the button was the only way to search.
+     *
+     * requestSubmit() rather than calling handleSubmit directly, so that Enter goes
+     * through the same submit event as the button and behaves exactly like it.
+     *
+     * An Enter that confirms an IME composition (Japanese, Chinese ...) belongs to
+     * the input method, not to us: searching on it would cost a Bedrock call for a
+     * half typed query. isComposing is the standard flag; keyCode 229 covers Safari,
+     * which fires the confirming keydown after the composition has already ended.
+     */
+  handleTextareaKeydown (e) {
+    const event = e.originalEvent || e
+    if (event.key !== 'Enter' || event.shiftKey) { return }
+    if (event.isComposing || event.keyCode === 229) { return }
+    e.preventDefault()
+    this.el.requestSubmit()
   },
 
   /*
@@ -131,16 +157,72 @@ export default Backbone.View.extend({
      * single line input for a multi row textarea (and back again). The term typed
      * so far is carried across so that toggling the checkbox never loses it.
      */
-  updateTermControl () {
+  updateTermControl ({ animate = false } = {}) {
     const semantic = this.isSemantic()
     const term = this.getDisplayedTerm() || ''
+    const outgoing = this.activeTermControl()[0]
+    const fromHeight = outgoing ? outgoing.offsetHeight : 0
+
+    // A toggle made mid animation leaves the control being hidden with an inline height it
+    // would otherwise keep: a hidden element fires no transitionend to clear it
+    this.$("[name='term']").each((i, control) => this.clearTermHeight(control))
 
     this.toggleTermControl(this.$("input[name='term']"), !semantic)
     this.toggleTermControl(this.$("textarea[name='term']"), semantic)
     this.setDisplayedTerm(term)
+    if (animate) { this.growTermControl(this.activeTermControl()[0], fromHeight) }
 
     this.$el.toggleClass('semantic-mode', semantic)
     if (!semantic) { this.setTermPending(false) }
+  },
+
+  /*
+     * Grow (or shrink) the control just swapped in from the height of the one it replaced
+     * to its own, so the switch between the one line input and the four row textarea
+     * reads as the box changing size rather than a jump. The swap itself has already
+     * happened -- which control is live never waits on the animation -- only the height
+     * catches up.
+     *
+     * The transition goes on inline and comes off at the end, so Bootstrap's own
+     * .form-control transitions (border colour, focus ring) are untouched the rest of the
+     * time. Ending the height on '' hands it back to the stylesheet, which is the size it
+     * has just animated to, so there is no jump at the end either.
+     */
+  growTermControl (control, fromHeight) {
+    if (!control || !fromHeight) { return }
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { return }
+    const toHeight = control.offsetHeight
+    if (toHeight === fromHeight) { return }
+
+    // The stacked icon and label make the button taller than the one line input, which
+    // would hold the box at the button's height until the textarea caught up (search.scss)
+    this.$el.addClass('term-resizing')
+    control.style.height = `${fromHeight}px`
+    control.getBoundingClientRect() // commit the start height before the transition goes on
+    control.style.transition = `height ${TERM_RESIZE_MS}ms ease-in-out`
+    control.style.height = `${toHeight}px`
+
+    control.termResizeDone = (e) => {
+      if (e && e.propertyName !== 'height') { return }
+      this.clearTermHeight(control)
+    }
+    control.addEventListener('transitionend', control.termResizeDone)
+    // transitionend never fires if the transition is cut short (the tab hidden, say)
+    control.termResizeTimer = setTimeout(control.termResizeDone, TERM_RESIZE_MS + 100)
+  },
+
+  /*
+     * End any height animation on the control, now, and hand its height back to the stylesheet
+     */
+  clearTermHeight (control) {
+    clearTimeout(control.termResizeTimer)
+    if (control.termResizeDone) {
+      control.removeEventListener('transitionend', control.termResizeDone)
+      delete control.termResizeDone
+    }
+    control.style.height = ''
+    control.style.transition = ''
+    this.$el.removeClass('term-resizing')
   },
 
   toggleTermControl ($control, active) {

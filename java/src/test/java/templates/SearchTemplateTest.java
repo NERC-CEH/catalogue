@@ -207,6 +207,7 @@ class SearchTemplateTest {
         assertThat(actual).doesNotContain("<textarea");
         assertThat(actual).doesNotContain("name=\"semantic\"");
         assertThat(actual).doesNotContain("search-button-label");
+        assertThat(actual).doesNotContain("semanticKeyHint");
     }
 
     // --------------------------------------------------------------- semantic mode
@@ -273,6 +274,37 @@ class SearchTemplateTest {
             .contains("id=\"semanticSearch\"")
             .contains("Semantic search")
             .contains("search-button-label");
+    }
+
+    /**
+     * "Semantic" alone means little to most users, so the toggle says what it does
+     * (dri-one #569).
+     */
+    @Test
+    void theSemanticToggleExplainsItSearchesByMeaning() {
+        //when
+        val actual = render(true);
+
+        //then
+        val label = actual.substring(actual.indexOf("for=\"semanticSearch\""));
+        assertThat(label.substring(0, label.indexOf("</label>"))).contains("search by meaning");
+    }
+
+    /**
+     * Enter searches and Shift+Enter starts a new line in the textarea, which nothing
+     * about a textarea suggests, so a hint under it says so and is tied to it for screen
+     * readers (dri-one #569). The id is what links the two.
+     */
+    @Test
+    void theTextareaIsDescribedByTheKeyboardHint() {
+        //when
+        val actual = render(true);
+
+        //then
+        assertThat(openingTag(actual, "textarea")).contains("aria-describedby=\"semanticKeyHint\"");
+        assertThat(actual)
+            .contains("id=\"semanticKeyHint\"")
+            .contains("Shift+Enter for a new line");
     }
 
     // ------------------------------------------------------------- both modes
