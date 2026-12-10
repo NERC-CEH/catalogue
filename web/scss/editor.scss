@@ -855,6 +855,13 @@ textarea.editor-textarea {
         i {
             margin-inline-end: .25rem;
         }
+
+        // Bootstrap clears only the element straight after its floated legend (legend + *). An
+        // organisation's contact hides that one, "Find a person", and the Name row was squeezed in
+        // beside the legend, out of the box: every row after it clears it (dri-one #559)
+        ~ * {
+            clear: left;
+        }
     }
 
     // #4a4a4a for AA contrast on the tinted background
