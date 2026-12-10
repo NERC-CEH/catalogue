@@ -124,7 +124,8 @@ public class SearchController {
         @Parameter(description = "Use semantic (KNN vector) search powered by Amazon Bedrock instead of BM25 full-text search. " +
             "Requires the `vector-search` Spring profile and AWS Bedrock credentials. " +
             "Access may be restricted to a specific Crowd group via `catalogue.semantic.group`. " +
-            "Falls back to BM25 silently if embeddings are not configured or the user lacks access.")
+            "Falls back to BM25 silently if embeddings are not configured, the user lacks access, " +
+            "or there is no term to search for (none, blank or `*`).")
         @RequestParam(value=SEMANTIC_QUERY_PARAM, defaultValue = "false")
         boolean semantic,
         HttpServletRequest request
@@ -132,7 +133,8 @@ public class SearchController {
         val endpoint = request.getRequestURL().toString();
         val spatialOp = SpatialOperation.valueOf(op.toUpperCase());
         val canUseSemantic = semanticSearcher.isPresent() && userCanUseSemantic(user);
-        if (semantic && canUseSemantic) {
+        // With no term this is a keyword search, so the page still renders, toggle and all (dri-one #570)
+        if (semantic && canUseSemantic && SemanticSearcher.hasQuery(term)) {
             return new SearchResults(semanticSearcher.get().search(endpoint, user, term, bbox, spatialOp, page, rows, facetFilters, CatalogueService.ALL_CATALOGUES_ID), true);
         }
         return new SearchResults(searcher.search(endpoint, user, term, bbox, spatialOp, page, rows, facetFilters, CatalogueService.ALL_CATALOGUES_ID, sortField,
@@ -189,7 +191,8 @@ public class SearchController {
         @Parameter(description = "Use semantic (KNN vector) search powered by Amazon Bedrock instead of BM25 full-text search. " +
             "Requires the `vector-search` Spring profile and AWS Bedrock credentials. " +
             "Access may be restricted to a specific Crowd group via `catalogue.semantic.group`. " +
-            "Falls back to BM25 silently if embeddings are not configured or the user lacks access.")
+            "Falls back to BM25 silently if embeddings are not configured, the user lacks access, " +
+            "or there is no term to search for (none, blank or `*`).")
         @RequestParam(value=SEMANTIC_QUERY_PARAM, defaultValue = "false")
         boolean semantic,
         HttpServletRequest request
@@ -197,7 +200,8 @@ public class SearchController {
         val endpoint = request.getRequestURL().toString();
         val spatialOp = SpatialOperation.valueOf(op.toUpperCase());
         val canUseSemantic = semanticSearcher.isPresent() && userCanUseSemantic(user);
-        if (semantic && canUseSemantic) {
+        // With no term this is a keyword search, so the page still renders, toggle and all (dri-one #570)
+        if (semantic && canUseSemantic && SemanticSearcher.hasQuery(term)) {
             return new SearchResults(semanticSearcher.get().search(endpoint, user, term, bbox, spatialOp, page, rows, facetFilters, catalogueKey), true);
         }
         return new SearchResults(searcher.search(endpoint, user, term, bbox, spatialOp, page, rows, facetFilters, catalogueKey, sortField,

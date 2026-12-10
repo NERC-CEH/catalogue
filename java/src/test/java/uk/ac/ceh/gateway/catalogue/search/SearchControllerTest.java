@@ -8,6 +8,9 @@ import lombok.val;
 import org.apache.solr.client.solrj.SolrClient;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -433,6 +436,86 @@ class SearchControllerTest extends AbstractMvcTest {
             .andExpect(status().isOk());
 
         verify(semanticSearcher).search(any(), any(), eq("river"), any(), any(), anyInt(), anyInt(), any(), eq(catalogueKey));
+        verify(searcher, never()).search(any(), any(), any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any());
+    }
+
+    /**
+     * dri-one #570: with no term there is nothing to search for by meaning. The term defaults to
+     * "*", which keyword search reads as "match everything" but a KNN search would embed as a
+     * literal string through Bedrock, returning whichever records sit nearest that arbitrary
+     * point. The search page writes {@code ?semantic=true} as soon as the toggle is switched on,
+     * so a reload or a shared link did exactly that. Such a request is now a keyword search, still
+     * reporting semanticEnabled so the page keeps its toggle.
+     */
+    @ParameterizedTest(name = "term={0}")
+    @NullSource
+    @ValueSource(strings = {"", "*", "   ", " * "})
+    @DisplayName("GET /{catalogue}/documents?semantic=true with no real term makes no Bedrock call")
+    @SneakyThrows
+    void semanticSearchWithoutATermIsAKeywordSearch(String term) {
+        //given
+        givenSearchResults();
+        givenCatalogue();
+        val request = get("/{catalogue}/documents", catalogueKey)
+            .accept(MediaType.APPLICATION_JSON)
+            .param("semantic", "true");
+        if (term != null) { request.param("term", term); }
+
+        //when/then
+        mvc.perform(request)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.semanticEnabled", is(true)));
+
+        verify(semanticSearcher, never()).search(any(), any(), any(), any(), any(), anyInt(), anyInt(), any(), any());
+        verify(searcher).search(any(), any(), any(), any(), any(), anyInt(), anyInt(), any(), eq(catalogueKey), any(), any());
+    }
+
+    @ParameterizedTest(name = "term={0}")
+    @NullSource
+    @ValueSource(strings = {"", "*", "   ", " * "})
+    @DisplayName("GET /documents?semantic=true with no real term makes no Bedrock call")
+    @SneakyThrows
+    void semanticSearchOfAllCataloguesWithoutATermIsAKeywordSearch(String term) {
+        //given
+        givenSearchResultsForAllCatalogues();
+        val request = get("/documents")
+            .accept(MediaType.APPLICATION_JSON)
+            .param("semantic", "true");
+        if (term != null) { request.param("term", term); }
+
+        //when/then
+        mvc.perform(request)
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.semanticEnabled", is(true)));
+
+        verify(semanticSearcher, never()).search(any(), any(), any(), any(), any(), anyInt(), anyInt(), any(), any());
+        verify(searcher).search(any(), any(), any(), any(), any(), anyInt(), anyInt(), any(), eq("all"), any(), any());
+    }
+
+    @Test
+    @DisplayName("GET /documents?semantic=true with a term routes to SemanticSearcher")
+    @SneakyThrows
+    void semanticSearchOfAllCataloguesRoutesToSemanticSearcher() {
+        //given
+        givenSearchResultsForAllCatalogues();
+        val searchResults = new SearchResults(
+            5, "river", 1, 20, "http://localhost/documents",
+            null, null, null, null, null,
+            Collections.emptyList(), Collections.emptyList(), allCatalogues, Collections.emptyList(), null, "asc", false
+        );
+        given(semanticSearcher.search(any(), any(), any(), any(), any(), anyInt(), anyInt(), any(), any()))
+            .willReturn(searchResults);
+
+        //when/then
+        mvc.perform(
+            get("/documents")
+                .accept(MediaType.APPLICATION_JSON)
+                .param("term", "river")
+                .param("semantic", "true")
+        )
+            .andExpect(status().isOk());
+
+        verify(semanticSearcher).search(any(), any(), eq("river"), any(), any(), anyInt(), anyInt(), any(), eq("all"));
         verify(searcher, never()).search(any(), any(), any(), any(), any(), anyInt(), anyInt(), any(), any(), any(), any());
     }
 
