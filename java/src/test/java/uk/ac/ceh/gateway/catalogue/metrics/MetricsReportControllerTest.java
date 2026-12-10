@@ -6,6 +6,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -22,9 +24,13 @@ import uk.ac.ceh.gateway.catalogue.profiles.ProfileService;
 import uk.ac.ceh.gateway.catalogue.AbstractMvcTest;
 
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.stream.Stream;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.never;
@@ -75,9 +81,37 @@ class MetricsReportControllerTest extends AbstractMvcTest {
         givenDefaultCatalogue();
         String testCatalogue = "testCatalogue";
 
-        mvc.perform(get("/{catalogue}/metrics", testCatalogue))
+        mvc.perform(get("/{catalogue}/metrics", testCatalogue).accept(MediaType.TEXT_HTML))
             .andExpect(status().isOk())
             .andExpect(content().contentType(MediaType.TEXT_HTML_VALUE));
+    }
+
+    @Test
+    @SneakyThrows
+    @DisplayName("The page is sent without running the report, which it fetches as JSON once loaded")
+    void pageDoesNotRunTheReport() {
+        givenDefaultCatalogue();
+
+        mvc.perform(get("/{catalogue}/metrics", "testCatalogue").accept(MediaType.TEXT_HTML))
+            .andExpect(status().isOk());
+
+        verify(metricsService, never()).getMetricsReport(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @SneakyThrows
+    @DisplayName("On first load the form shows the page's own defaults (metrics.ftlh), which the page then searches")
+    void firstLoadFormShowsThePageDefaults() {
+        givenDefaultCatalogue();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+
+        mvc.perform(get("/{catalogue}/metrics", "testCatalogue").accept(MediaType.TEXT_HTML))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("value=\"" + today.minusYears(1) + "\"")))
+            .andExpect(content().string(containsString("value=\"" + today + "\"")))
+            .andExpect(content().string(containsString("value=\"downloads\" selected")))
+            .andExpect(content().string(containsString("value=\"descending\" selected")))
+            .andExpect(content().string(containsString("value=\"100\"")));
     }
 
     @Test
@@ -91,7 +125,7 @@ class MetricsReportControllerTest extends AbstractMvcTest {
         mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
                 .param("startDate", "2026-10-01")
                 .param("endDate", "2026-10-13")
-                .accept(MediaType.TEXT_HTML))
+                .accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk());
 
         verify(metricsService).getMetricsReport(
@@ -137,7 +171,7 @@ class MetricsReportControllerTest extends AbstractMvcTest {
         Instant startDate = Instant.now().minus(1, ChronoUnit.DAYS);
         Instant endDate = Instant.now();
         String orderBy = "views";
-        String ordering = "desc";
+        String ordering = "descending";
         List<String> recordType = List.of("dataset");
         String docId = "abcd0001-0000-4000-8000-000000000001";
         Integer noOfRecords = 10;
@@ -217,32 +251,145 @@ class MetricsReportControllerTest extends AbstractMvcTest {
 
     @Test
     @SneakyThrows
-    @DisplayName("noOfRecords is capped, whatever the caller asks for")
-    void noOfRecordsIsCapped() {
+    @DisplayName("The first load searches the last year, most downloaded first")
+    void firstLoadUsesTheDefaults() {
+        givenDefaultCatalogue();
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+
+        mvc.perform(get("/{catalogue}/metrics", "testCatalogue").accept(MediaType.APPLICATION_JSON))
+            .andExpect(status().isOk());
+
+        verify(metricsService).getMetricsReport(
+            eq(today.minusYears(1).atStartOfDay().toInstant(ZoneOffset.UTC)),
+            eq(today.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC)),
+            eq("downloads"), eq("descending"), isNull(), isNull(),
+            eq(MetricsService.DEFAULT_REPORT_LIMIT));
+    }
+
+    @Test
+    @SneakyThrows
+    @DisplayName("A search that leaves the dates empty has no date range")
+    void emptiedDatesAreNotDefaulted() {
         givenDefaultCatalogue();
 
         mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
-                .param("noOfRecords", String.valueOf(Integer.MAX_VALUE))
-                .accept(MediaType.TEXT_HTML))
+                .param("startDate", "")
+                .param("endDate", "")
+                .param("orderBy", "views")
+                .param("ordering", "ascending")
+                .accept(MediaType.APPLICATION_JSON))
+            .andExpect(status().isOk());
+
+        verify(metricsService).getMetricsReport(isNull(), isNull(), eq("views"), eq("ascending"), isNull(), isNull(),
+            eq(MetricsService.DEFAULT_REPORT_LIMIT));
+    }
+
+    @Test
+    @SneakyThrows
+    @DisplayName("noOfRecords defaults when empty")
+    void noOfRecordsDefaults() {
+        givenDefaultCatalogue();
+
+        mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
+                .param("noOfRecords", "")
+                .accept(MediaType.APPLICATION_JSON))
+            .andExpect(status().isOk());
+
+        verify(metricsService).getMetricsReport(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
+            eq(MetricsService.DEFAULT_REPORT_LIMIT));
+    }
+
+    @Test
+    @SneakyThrows
+    @DisplayName("noOfRecords may be the maximum")
+    void noOfRecordsMayBeTheMaximum() {
+        givenDefaultCatalogue();
+
+        mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
+                .param("noOfRecords", String.valueOf(MetricsService.MAX_REPORT_LIMIT))
+                .accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk());
 
         verify(metricsService).getMetricsReport(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
             eq(MetricsService.MAX_REPORT_LIMIT));
     }
 
-    @Test
+    static Stream<Arguments> invalidParameters() {
+        String max = String.valueOf(MetricsService.MAX_REPORT_LIMIT + 1);
+        return Stream.of(
+            Arguments.of("startDate", "2026-13-01", MetricsReportCriteria.START_DATE_ERROR),
+            Arguments.of("startDate", "2026-02-30", MetricsReportCriteria.START_DATE_ERROR),
+            Arguments.of("startDate", "yesterday", MetricsReportCriteria.START_DATE_ERROR),
+            Arguments.of("startDate", "202612-01-01", MetricsReportCriteria.START_DATE_ERROR),
+            Arguments.of("startDate", "+20261-01-01", MetricsReportCriteria.START_DATE_ERROR),
+            Arguments.of("startDate", "0999-12-31", MetricsReportCriteria.START_DATE_ERROR),
+            Arguments.of("endDate", "01/12/2026", MetricsReportCriteria.END_DATE_ERROR),
+            Arguments.of("endDate", "275760-09-13", MetricsReportCriteria.END_DATE_ERROR),
+            Arguments.of("ordering", "desc", MetricsReportCriteria.ORDERING_ERROR),
+            Arguments.of("noOfRecords", "0", MetricsReportCriteria.NO_OF_RECORDS_ERROR),
+            Arguments.of("noOfRecords", "-5", MetricsReportCriteria.NO_OF_RECORDS_ERROR),
+            Arguments.of("noOfRecords", "1.5", MetricsReportCriteria.NO_OF_RECORDS_ERROR),
+            Arguments.of("noOfRecords", "abc", MetricsReportCriteria.NO_OF_RECORDS_ERROR),
+            Arguments.of("noOfRecords", max, MetricsReportCriteria.NO_OF_RECORDS_ERROR),
+            Arguments.of("noOfRecords", String.valueOf(Integer.MAX_VALUE), MetricsReportCriteria.NO_OF_RECORDS_ERROR),
+            Arguments.of("noOfRecords", "99999999999999999999", MetricsReportCriteria.NO_OF_RECORDS_ERROR)
+        );
+    }
+
+    @ParameterizedTest(name = "{0}={1}")
+    @MethodSource("invalidParameters")
     @SneakyThrows
-    @DisplayName("noOfRecords defaults when absent or negative")
-    void noOfRecordsDefaults() {
+    @DisplayName("An invalid value is a 400 Bad Request with the form's message, and runs no query")
+    void invalidParameterIsBadRequest(String name, String value, String message) {
         givenDefaultCatalogue();
 
         mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
-                .param("noOfRecords", "-5")
-                .accept(MediaType.TEXT_HTML))
-            .andExpect(status().isOk());
+                .param(name, value)
+                .accept(MediaType.APPLICATION_JSON))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value(containsString(message)));
 
-        verify(metricsService).getMetricsReport(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),
-            eq(MetricsService.DEFAULT_REPORT_LIMIT));
+        verify(metricsService, never()).getMetricsReport(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @SneakyThrows
+    @DisplayName("A From date after the To date is a 400 Bad Request, and runs no query")
+    void startDateAfterEndDateIsBadRequest() {
+        givenDefaultCatalogue();
+
+        mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
+                .param("startDate", "2026-10-14")
+                .param("endDate", "2026-10-13")
+                .accept(MediaType.APPLICATION_JSON))
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value(containsString(MetricsReportCriteria.DATE_ORDER_ERROR)));
+
+        verify(metricsService, never()).getMetricsReport(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    @SneakyThrows
+    @DisplayName("The form shows the search it was produced for, with 4-digit-year date limits")
+    void formShowsTheSearch() {
+        givenDefaultCatalogue();
+
+        mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
+                .param("startDate", "2026-01-02")
+                .param("endDate", "2026-03-04")
+                .param("orderBy", "views")
+                .param("ordering", "ascending")
+                .param("recordType", "model")
+                .param("noOfRecords", "25")
+                .accept(MediaType.TEXT_HTML))
+            .andExpect(status().isOk())
+            .andExpect(content().string(containsString("value=\"2026-01-02\"")))
+            .andExpect(content().string(containsString("value=\"2026-03-04\"")))
+            .andExpect(content().string(containsString("min=\"1000-01-01\" max=\"9999-12-31\"")))
+            .andExpect(content().string(containsString("value=\"views\" selected")))
+            .andExpect(content().string(containsString("value=\"ascending\" selected")))
+            .andExpect(content().string(containsString("value=\"model\" id=\"recordTypeModel\" name=\"recordType\" checked")))
+            .andExpect(content().string(containsString("value=\"25\"")));
     }
 
     @Test
@@ -253,7 +400,7 @@ class MetricsReportControllerTest extends AbstractMvcTest {
 
         mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
                 .param("docId", " ABCD0001-0000-4000-8000-000000000001 ")
-                .accept(MediaType.TEXT_HTML))
+                .accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk());
 
         verify(metricsService).getMetricsReport(isNull(), isNull(), isNull(), isNull(), isNull(),
@@ -277,7 +424,8 @@ class MetricsReportControllerTest extends AbstractMvcTest {
         mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
                 .param("docId", docId)
                 .accept(MediaType.APPLICATION_JSON))
-            .andExpect(status().isBadRequest());
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.message").value(containsString(MetricsReportCriteria.DOC_ID_ERROR)));
         mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
                 .param("docId", docId)
                 .accept(MediaType.TEXT_HTML))
@@ -294,7 +442,7 @@ class MetricsReportControllerTest extends AbstractMvcTest {
 
         mvc.perform(get("/{catalogue}/metrics", "testCatalogue")
                 .param("docId", "   ")
-                .accept(MediaType.TEXT_HTML))
+                .accept(MediaType.APPLICATION_JSON))
             .andExpect(status().isOk());
 
         verify(metricsService).getMetricsReport(isNull(), isNull(), isNull(), isNull(), isNull(), isNull(),

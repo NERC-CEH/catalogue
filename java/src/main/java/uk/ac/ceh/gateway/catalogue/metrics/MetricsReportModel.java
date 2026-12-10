@@ -24,15 +24,25 @@ public class MetricsReportModel{
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public List<Map<String, String>> metricsReport;
 
-    public MetricsReportModel(String catalogue, List<Map<String, String>> metricsReport) {
-        this.catalogue = catalogue;
-        this.metricsReport = metricsReport;
-    }
-
-    /** The page's default "No. of records", from the service so the two cannot drift. Not sent as JSON. */
+    /** The search the report was produced for, so the page's form shows it. Not sent as JSON. */
     @JsonIgnore
-    public int getDefaultReportLimit() {
-        return MetricsService.DEFAULT_REPORT_LIMIT;
+    public MetricsReportCriteria criteria;
+
+    /**
+     * The page was asked for with no search parameters, so its form shows the page's own defaults
+     * (set in metrics.ftlh) rather than criteria. Not sent as JSON.
+     */
+    @JsonIgnore
+    public boolean firstLoad;
+
+    /** Today (UTC), yyyy-MM-dd, for the page's default date range. Not sent as JSON. */
+    @JsonIgnore
+    public String today;
+
+    public MetricsReportModel(String catalogue, MetricsReportCriteria criteria, List<Map<String, String>> metricsReport) {
+        this.catalogue = catalogue;
+        this.criteria = criteria;
+        this.metricsReport = metricsReport;
     }
 
     /** The most rows the report will return, for the page's "No. of records" maximum. Not sent as JSON. */

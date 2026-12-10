@@ -27,6 +27,8 @@ import uk.ac.ceh.gateway.catalogue.repository.DocumentRepositoryException;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
@@ -46,6 +48,7 @@ import java.util.stream.IntStream;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
@@ -1547,6 +1550,91 @@ class JDBCMetricsServiceTest {
         public Instant instant() {
             return now;
         }
+    }
+
+    /**
+     * The report runs with its own, longer network timeout, but the connection goes back to the pool
+     * with its own (the pool's 10s socketTimeout), which the record-page lookups rely on.
+     */
+    @Test
+    @SneakyThrows
+    void reportPutsTheConnectionsNetworkTimeoutBack() {
+        insert("view", 1722038400L, 1722124799L, DOC1, 1, "test1", "a");
+        Connection connection = postgresDataSource.getConnection();
+        try {
+            connection.setNetworkTimeout(Runnable::run, 10_000);
+            JDBCMetricsService single = new JDBCMetricsService(
+                new SingleConnectionDataSource(connection, true), documentRepository, new SimpleMeterRegistry());
+
+            assertThat(single.getMetricsReport(null, null, null, null, null, null, null), hasSize(1));
+
+            assertThat(connection.getNetworkTimeout(), is(10_000));
+        } finally {
+            connection.close();
+        }
+    }
+
+    /** A failed report still puts the network timeout back, and its own exception is the one thrown. */
+    @Test
+    @SneakyThrows
+    void reportPutsTheNetworkTimeoutBackWhenTheQueryFails() {
+        Connection connection = mock(Connection.class);
+        PreparedStatement statement = mock(PreparedStatement.class);
+        SQLException failure = new SQLException("canceling statement due to statement timeout");
+        given(connection.getNetworkTimeout()).willReturn(10_000);
+        given(connection.prepareStatement(anyString())).willReturn(statement);
+        given(statement.executeQuery()).willThrow(failure);
+
+        SQLException thrown = assertThrows(SQLException.class,
+            () -> JDBCMetricsService.runReport(connection, "SELECT 1", new Object[0]));
+
+        assertThat(thrown, sameInstance(failure));
+        verify(connection).setNetworkTimeout(any(), eq((int) JDBCMetricsService.REPORT_NETWORK_TIMEOUT.toMillis()));
+        verify(connection).setNetworkTimeout(any(), eq(10_000));
+    }
+
+    /**
+     * When the network timeout fires pgjdbc closes the connection, so putting the timeout back fails too;
+     * that must not replace the report's exception, which is the real cause.
+     */
+    @Test
+    @SneakyThrows
+    void reportKeepsTheQueryFailureWhenTheTimeoutCannotBePutBack() {
+        Connection connection = mock(Connection.class);
+        PreparedStatement statement = mock(PreparedStatement.class);
+        SQLException failure = new SQLException("An I/O error occurred while sending to the backend.");
+        given(connection.getNetworkTimeout()).willReturn(10_000);
+        given(connection.prepareStatement(anyString())).willReturn(statement);
+        given(statement.executeQuery()).willThrow(failure);
+        doNothing().doThrow(new SQLException("This connection has been closed."))
+            .when(connection).setNetworkTimeout(any(), anyInt());
+
+        SQLException thrown = assertThrows(SQLException.class,
+            () -> JDBCMetricsService.runReport(connection, "SELECT 1", new Object[0]));
+
+        assertThat(thrown, sameInstance(failure));
+    }
+
+    /** PostgreSQL is asked to cancel the report itself, before the longer network timeout gives up on it. */
+    @Test
+    @SneakyThrows
+    void reportSetsItsQueryTimeout() {
+        Connection connection = mock(Connection.class);
+        PreparedStatement statement = mock(PreparedStatement.class);
+        ResultSet rs = mock(ResultSet.class);
+        given(connection.prepareStatement(anyString())).willReturn(statement);
+        given(statement.executeQuery()).willReturn(rs);
+
+        JDBCMetricsService.runReport(connection, "SELECT 1", new Object[0]);
+
+        verify(statement).setQueryTimeout((int) JDBCMetricsService.REPORT_QUERY_TIMEOUT.toSeconds());
+    }
+
+    @Test
+    void reportNetworkTimeoutIsAboveItsQueryTimeout() {
+        // So a slow report is cancelled by PostgreSQL, leaving the connection usable
+        assertThat(JDBCMetricsService.REPORT_NETWORK_TIMEOUT.compareTo(JDBCMetricsService.REPORT_QUERY_TIMEOUT),
+            greaterThan(0));
     }
 
     /**

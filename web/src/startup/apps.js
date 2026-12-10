@@ -293,7 +293,7 @@ export async function initHubbub ($upload) {
 export async function initMetricsReport () {
   const [{ MetricsReportApp, MetricsReportForm, MetricsReportResults }, SearchRouter] = await Promise.all([load.metrics(), load.searchRouter()])
   const app = new MetricsReportApp()
-  new MetricsReportForm({
+  const form = new MetricsReportForm({
     el: '#metrics-form',
     model: app
   })
@@ -302,6 +302,10 @@ export async function initMetricsReport () {
     model: app
   })
   new SearchRouter({ model: app, location: window.location })
+  // The page is sent without the report. Search for what the form shows (the page's own defaults,
+  // or the search in the URL), as the Search button does: the server's defaults are not used, and
+  // the URL then holds the same search as pressing Search would give.
+  form.search()
 }
 
 export async function initDepositRequest () {

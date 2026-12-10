@@ -1,29 +1,34 @@
 package uk.ac.ceh.gateway.catalogue.metrics;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.annotation.Secured;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.client.HttpClientErrorException;
 import uk.ac.ceh.gateway.catalogue.controllers.DocumentController;
 
-import java.time.Instant;
+import java.time.Clock;
 import java.time.LocalDate;
-import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Locale;
-import java.util.Optional;
-import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Views and downloads report across all documents.
  *
  * <p>Unlike the per-document counters, this aggregates across the whole metrics table, so it is
  * restricted to system admins (same gate as {@code MaintenanceController}/{@code SparqlController}),
- * its row count is capped at {@link MetricsService#MAX_REPORT_LIMIT}, and {@code docId} is an exact
- * document ID so it can use the primary-key index.
- * A {@code docId} that is not a well-formed is rejected with 400 Bad Request, matching the check the report form makes.</p>
+ * its row count is at most {@link MetricsService#MAX_REPORT_LIMIT}, and {@code docId} is an exact
+ * document ID so it can use the primary-key index.</p>
+ *
+ * <p>The page ({@code text/html}) is sent straight away, without running the report. On its first
+ * load (no search parameters) its form shows the page's own defaults, set in {@code metrics.ftlh},
+ * and once loaded the page fetches the report as JSON for exactly what the form shows. So the page's
+ * defaults and the server's are independent: each page (catalogue/template) can have its own.</p>
+ *
+ * <p>The report ({@code application/json}) with no search parameters at all uses the server's
+ * {@linkplain MetricsReportCriteria#defaults defaults}, for callers other than the page. Otherwise the
+ * parameters are validated by {@link MetricsReportCriteria#parse} (all but select field), and one that
+ * breaks a rule is rejected with 400 Bad Request, with the same message the report form shows.</p>
  */
 @Profile("metrics")
 @RestController
@@ -31,68 +36,73 @@ import java.util.regex.Pattern;
 @Secured(DocumentController.MAINTENANCE_ROLE)
 public class MetricsReportController {
 
-    /** A document ID is a UUID, e.g. dcfc2081-f42c-4238-93dd-2ce64438b3ea (same rule as MetricsReportForm.js). */
-    static final Pattern DOC_ID_PATTERN =
-        Pattern.compile("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", Pattern.CASE_INSENSITIVE);
-    static final String DOC_ID_ERROR = "Invalid document ID, expected e.g. dcfc2081-f42c-4238-93dd-2ce64438b3ea";
-
     private final MetricsService metricsService;
+    private final Clock clock;
 
+    @Autowired
     public MetricsReportController(MetricsService metricsService) {
-        this.metricsService = metricsService;
+        this(metricsService, Clock.systemUTC());
     }
 
-    @GetMapping(produces = {MediaType.TEXT_HTML_VALUE, MediaType.APPLICATION_JSON_VALUE})
-    public MetricsReportModel getMetricsReport(
+    /** For tests, which need to control "today" for the default date range. */
+    MetricsReportController(MetricsService metricsService, Clock clock) {
+        this.metricsService = metricsService;
+        this.clock = clock;
+    }
+
+    /**
+     * The page, sent without running the report so it shows at once. With no search parameters the
+     * form shows the page's own defaults (from {@code metrics.ftlh}, not the server's); otherwise it
+     * shows the validated parameters. MetricsReportForm.js then fetches the report for what the form
+     * shows ({@link #getMetricsReportData}).
+     */
+    @GetMapping(produces = MediaType.TEXT_HTML_VALUE)
+    public MetricsReportModel getMetricsReportPage(
         @RequestParam(required = false) String startDate,
         @RequestParam(required = false) String endDate,
         @RequestParam(required = false) String orderBy,
         @RequestParam(required = false) String ordering,
         @RequestParam(required = false) List<String> recordType,
         @RequestParam(required = false) String docId,
-        @RequestParam(required = false) Integer noOfRecords,
+        @RequestParam(required = false) String noOfRecords,
         @PathVariable String catalogue
     ) {
-
-        LocalDate from = parseDate(startDate);
-        LocalDate to = parseDate(endDate);
-
-        if (from != null && to != null && from.isAfter(to)) {
-            throw new IllegalArgumentException("Start date must be before end date");
-        }
-
-        Instant startInstant = from == null ? null : from.atStartOfDay().toInstant(ZoneOffset.UTC);
-        // The To date includes that day: the report keeps rows that end by this bound, so it is the
-        // start of the next day, not of the To day itself (dri-one #461)
-        Instant endInstant = to == null ? null : to.plusDays(1).atStartOfDay().toInstant(ZoneOffset.UTC);
-
-        String documentId = parseDocId(docId);
-
-        return new MetricsReportModel(catalogue, metricsService.getMetricsReport(
-            startInstant, endInstant, orderBy, ordering, recordType,
-            documentId, MetricsService.reportLimit(noOfRecords)));
+        MetricsReportModel model = new MetricsReportModel(catalogue,
+            MetricsReportCriteria.parse(startDate, endDate, orderBy, ordering, recordType, docId, noOfRecords),
+            null);
+        model.setFirstLoad(isFirstLoad(startDate, endDate, orderBy, ordering, recordType, docId, noOfRecords));
+        model.setToday(LocalDate.now(clock).toString());
+        return model;
     }
 
-    private LocalDate parseDate(String date) {
-        return Optional.ofNullable(date)
-            .filter(d -> !d.isBlank())
-            .map(LocalDate::parse)
-            .orElse(null);
+    /** The report's rows: fetched by the page once loaded, and by every search. */
+    @GetMapping(produces = MediaType.APPLICATION_JSON_VALUE)
+    public MetricsReportModel getMetricsReportData(
+        @RequestParam(required = false) String startDate,
+        @RequestParam(required = false) String endDate,
+        @RequestParam(required = false) String orderBy,
+        @RequestParam(required = false) String ordering,
+        @RequestParam(required = false) List<String> recordType,
+        @RequestParam(required = false) String docId,
+        @RequestParam(required = false) String noOfRecords,
+        @PathVariable String catalogue
+    ) {
+        MetricsReportCriteria criteria = isFirstLoad(startDate, endDate, orderBy, ordering, recordType, docId, noOfRecords)
+            ? MetricsReportCriteria.defaults(LocalDate.now(clock))
+            : MetricsReportCriteria.parse(startDate, endDate, orderBy, ordering, recordType, docId, noOfRecords);
+
+        return new MetricsReportModel(catalogue, criteria, metricsService.getMetricsReport(
+            criteria.getStartInstant(), criteria.getEndInstant(), criteria.getOrderBy(), criteria.getOrdering(),
+            criteria.getRecordType().isEmpty() ? null : criteria.getRecordType(),
+            criteria.getDocId(), criteria.getNoOfRecords()));
     }
 
-    /**
-     * The document ID in canonical (lower-case) form, or null if none was given.
-     *
-     * @throws HttpClientErrorException.BadRequest if it is not a whole, well-formed document ID
-     */
-    private String parseDocId(String docId) {
-        if (docId == null || docId.isBlank()) {
-            return null;
-        }
-        String id = docId.strip();
-        if (!DOC_ID_PATTERN.matcher(id).matches()) {
-            throw HttpClientErrorException.create(DOC_ID_ERROR, HttpStatus.BAD_REQUEST, DOC_ID_ERROR, null, null, null);
-        }
-        return id.toLowerCase(Locale.ROOT);
+    /** No search parameters at all, as opposed to some given empty (which means "no filter"). */
+    private static boolean isFirstLoad(
+        String startDate, String endDate, String orderBy, String ordering,
+        List<String> recordType, String docId, String noOfRecords
+    ) {
+        return recordType == null
+            && Stream.of(startDate, endDate, orderBy, ordering, docId, noOfRecords).allMatch(p -> p == null);
     }
 }
