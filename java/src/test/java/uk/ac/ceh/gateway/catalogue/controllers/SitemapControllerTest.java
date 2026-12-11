@@ -19,6 +19,8 @@ import uk.ac.ceh.gateway.catalogue.AbstractMvcTest;
 
 import java.util.Arrays;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -84,6 +86,23 @@ class SitemapControllerTest extends AbstractMvcTest {
             .andExpect(content().contentType(MediaType.TEXT_PLAIN_VALUE))
             .andExpect(view().name("sitemap/robots.txt"))
             .andExpect(model().attributeExists("baseUri", "catalogues"));
+    }
+
+    @Test
+    @SneakyThrows
+    void robotsDisallowsDatastoreForAllCrawlers() {
+        //given
+        givenAllCatalogues();
+        givenBaseUri();
+
+        //when
+        mvc.perform(
+            get("/robots.txt")
+        )
+            .andExpect(status().isOk())
+            .andExpect(content().string(startsWith("User-agent: *\n")))
+            .andExpect(content().string(containsString("\nDisallow: /datastore/\n")))
+            .andExpect(content().string(containsString("Sitemap: https://example.com/A/sitemap.xml")));
     }
 
     @Test
