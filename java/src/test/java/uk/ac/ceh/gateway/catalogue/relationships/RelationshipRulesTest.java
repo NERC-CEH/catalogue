@@ -15,19 +15,12 @@ import static uk.ac.ceh.gateway.catalogue.relationships.RelationshipRules.*;
 class RelationshipRulesTest {
 
     @Test
-    @DisplayName("a dataset is produced at a facility or network, searched for in eidc and ukceh")
+    @DisplayName("a programme utilises a facility or network, searched for in eidc and ukceh")
     void utilises() {
-        var rule = ruleFor("dataset", UTILISES).orElseThrow();
+        var rule = ruleFor("monitoringProgramme", UTILISES).orElseThrow();
 
-        assertThat(rule.targetTypesFor("dataset")).isEqualTo(Set.of("monitoringFacility", "monitoringNetwork"));
+        assertThat(rule.targetTypesFor("monitoringProgramme")).isEqualTo(Set.of("monitoringFacility", "monitoringNetwork"));
         assertThat(rule.catalogues()).isEqualTo(List.of("eidc", "ukceh"));
-    }
-
-    @Test
-    @DisplayName("a programme's facility or network is searched for in eidc and ukceh too")
-    void programmeUtilises() {
-        assertThat(ruleFor("monitoringProgramme", UTILISES).orElseThrow().catalogues())
-            .isEqualTo(List.of("eidc", "ukceh"));
     }
 
     @Test

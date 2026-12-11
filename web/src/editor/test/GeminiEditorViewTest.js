@@ -17,10 +17,10 @@ describe('GeminiEditorView', function () {
     return editorView('relationships').data.options.map(option => option.value)
   }
 
-  it('offers the monitoring facility a dataset was produced at', () => {
-    // RelationshipView narrows the target search for this predicate to
-    // monitoring facilities and networks
-    expect(relationshipOptions()).toContain('https://digital.ceh.ac.uk/ontology/doo/utilises')
+  it('does not offer doo:utilises', () => {
+    // dri-one #506: doo:utilises links a programme to the facilities it runs
+    // at, and is the wrong predicate for where a dataset was produced
+    expect(relationshipOptions()).not.toContain('https://digital.ceh.ac.uk/ontology/doo/utilises')
   })
 
   describe('Contributors section', () => {

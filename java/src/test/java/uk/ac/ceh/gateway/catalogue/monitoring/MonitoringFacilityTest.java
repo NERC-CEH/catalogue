@@ -84,7 +84,7 @@ class MonitoringFacilityTest {
         when(jenaService.inverseRelationships(uri, "https://digital.ceh.ac.uk/ontology/doo/uses"))
             .thenReturn(List.of(Link.builder().href("https://example.com/activity/1").build()));
         when(jenaService.inverseRelationships(uri, "https://digital.ceh.ac.uk/ontology/doo/utilises"))
-            .thenReturn(List.of(Link.builder().href("https://example.com/programme/1").publicationStatus("published").build()));
+            .thenReturn(List.of(published("https://example.com/programme/1", "monitoringProgramme")));
         when(jenaService.relationships(uri, "http://purl.org/dc/terms/replaces"))
             .thenReturn(List.of(Link.builder().href("https://example.com/old-facility/1").build()));
         when(jenaService.inverseRelationships(uri, "http://purl.org/dc/terms/replaces"))
@@ -114,8 +114,10 @@ class MonitoringFacilityTest {
     }
 
     @Test
-    @DisplayName("splits utilisedBy into programmes and the data resources produced there")
-    void splitsUtilisedByOnRecordType() throws Exception {
+    @DisplayName("lists only published programmes as utilising it, in the page and the JSON")
+    void keepsOnlyPublishedProgrammes() throws Exception {
+        // dri-one #506: datasets could link with doo:utilises ("Produced at") for a while; such
+        // a link left in the store is not a programme using the facility
         //given
         val facility = new MonitoringFacility();
         String uri = "https://example.com/facility/test";
@@ -125,37 +127,6 @@ class MonitoringFacilityTest {
             .thenReturn(List.of(
                 published("https://example.com/programme/1", "monitoringProgramme"),
                 published("https://example.com/dataset/1", "dataset"),
-                published("https://example.com/dataset/2", "nonGeographicDataset")
-            ));
-
-        //when
-        facility.populateFromJenaService(jenaService);
-
-        //then
-        assertThat(hrefs(facility.getUtilisingProgrammes()), equalTo(List.of("https://example.com/programme/1")));
-        assertThat(
-            hrefs(facility.getProducedDataResources()),
-            equalTo(List.of("https://example.com/dataset/1", "https://example.com/dataset/2"))
-        );
-        // derived views for the page only: relUtilisedBy stays the one JSON property
-        val json = JsonMapper.builder().build().writeValueAsString(facility);
-        assertThat(json.contains("utilisingProgrammes"), equalTo(false));
-        assertThat(json.contains("producedDataResources"), equalTo(false));
-    }
-
-    @Test
-    @DisplayName("drops unpublished records that utilise it, from the page and the JSON")
-    void dropsUnpublishedUtilisers() throws Exception {
-        //given
-        val facility = new MonitoringFacility();
-        String uri = "https://example.com/facility/test";
-        facility.setUri(uri);
-        val jenaService = org.mockito.Mockito.mock(JenaLookupService.class);
-        when(jenaService.inverseRelationships(uri, "https://digital.ceh.ac.uk/ontology/doo/utilises"))
-            .thenReturn(List.of(
-                published("https://example.com/dataset/1", "dataset"),
-                Link.builder().href("https://example.com/dataset/draft").associationType("dataset")
-                    .publicationStatus("draft").build(),
                 Link.builder().href("https://example.com/programme/pending").associationType("monitoringProgramme")
                     .publicationStatus("pending").build()
             ));
@@ -164,10 +135,9 @@ class MonitoringFacilityTest {
         facility.populateFromJenaService(jenaService);
 
         //then
-        assertThat(hrefs(facility.getRelUtilisedBy()), equalTo(List.of("https://example.com/dataset/1")));
-        assertThat(facility.getUtilisingProgrammes().isEmpty(), equalTo(true));
+        assertThat(hrefs(facility.getRelUtilisedBy()), equalTo(List.of("https://example.com/programme/1")));
         val json = JsonMapper.builder().build().writeValueAsString(facility);
-        assertThat(json.contains("https://example.com/dataset/draft"), equalTo(false));
+        assertThat(json.contains("https://example.com/dataset/1"), equalTo(false));
         assertThat(json.contains("https://example.com/programme/pending"), equalTo(false));
     }
 

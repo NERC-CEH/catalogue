@@ -13,7 +13,6 @@ import uk.ac.ceh.gateway.catalogue.geometry.BoundingBox;
 import uk.ac.ceh.gateway.catalogue.geometry.Geometry;
 import uk.ac.ceh.gateway.catalogue.indexing.solr.WellKnownText;
 import uk.ac.ceh.gateway.catalogue.model.*;
-import uk.ac.ceh.gateway.catalogue.monitoring.Utilises;
 import uk.ac.ceh.gateway.catalogue.people.Orcid;
 import uk.ac.ceh.gateway.catalogue.serviceagreement.ServiceAgreement;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.JenaLookupService;
@@ -80,9 +79,6 @@ public class GeminiDocument extends AbstractMetadataDocument implements WellKnow
     private List<SpatialReferenceSystem> spatialReferenceSystems;
     private List<Supplemental> incomingCitations, supplemental;
     private List<AdditionalInfo> additionalInfo;
-    @JsonIgnore
-    @Setter(onMethod_ = @JsonIgnore)
-    private List<Link> relUtilises;
     @JsonIgnore
     private Citation citation;
     @JsonIgnore
@@ -163,13 +159,6 @@ public class GeminiDocument extends AbstractMetadataDocument implements WellKnow
         this.setRelReplaces(jenaService.replaces(uri));
         this.setRelSource(jenaService.relationships(uri, "http://purl.org/dc/terms/source"));
         this.setRelIsOutputOf(jenaService.inverseRelationships(uri, "http://purl.org/cerif/frapo/hasOutput"));
-        this.setRelUtilises(Utilises.targets(jenaService.relationships(uri, Utilises.PREDICATE)));
-    }
-
-    @JsonProperty("relUtilises")
-    public List<Link> getRelUtilises() {
-        return Optional.ofNullable(relUtilises)
-            .orElseGet(Collections::emptyList);
     }
 
     @Data

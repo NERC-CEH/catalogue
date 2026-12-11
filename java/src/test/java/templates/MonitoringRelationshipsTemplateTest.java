@@ -30,10 +30,8 @@ import static org.mockito.Mockito.when;
  * Renders the relationships section of the monitoring facility and network pages
  * ({@code _facilityRelationships.ftlh}, {@code _networkRelationships.ftlh}).
  * <p>
- * The "Used by" and "Data produced here" lists come from page-only getters
- * ({@code getUtilisingProgrammes}, {@code getProducedDataResources}), so a template that names
- * either one wrongly throws {@code InvalidReferenceException} and 500s every page of that type -
- * which the getters' own tests cannot see (dri-one #404).
+ * A template that names a missing property throws {@code InvalidReferenceException} and 500s
+ * every page of that type, which the model's own tests cannot see (dri-one #404).
  * <p>
  * The includes expect {@code monitoringBase.ftlh} imported as {@code m}, as the pages import it.
  * Importing it runs its top-level metadata quality check, hence the stub shared variable.
@@ -70,13 +68,13 @@ class MonitoringRelationshipsTemplateTest {
         );
     }
 
-    /** A Jena lookup in which a programme, a dataset and a draft dataset all utilise {@code uri}. */
+    /** A Jena lookup in which a programme, a dataset and a draft programme all utilise {@code uri}. */
     private static JenaLookupService utilisedBy(String uri) {
         val jena = mock(JenaLookupService.class);
         when(jena.inverseRelationships(uri, UTILISES)).thenReturn(List.of(
             link("https://example.com/id/programme", "COSMOS-UK programme", "monitoringProgramme", "published"),
             link("https://example.com/id/dataset", "Soil moisture data", "dataset", "published"),
-            link("https://example.com/id/draft", "Unreleased soil data", "dataset", "draft")
+            link("https://example.com/id/draft", "Unreleased programme", "monitoringProgramme", "draft")
         ));
         return jena;
     }
@@ -94,7 +92,7 @@ class MonitoringRelationshipsTemplateTest {
     }
 
     @Test
-    @DisplayName("a facility lists programmes under Used by and datasets under Data produced here")
+    @DisplayName("a facility lists the published programmes using it, and no datasets (dri-one #506)")
     void facility() {
         //given
         val facility = new MonitoringFacility();
@@ -106,17 +104,15 @@ class MonitoringRelationshipsTemplateTest {
         val actual = render("_facilityRelationships.ftlh", facility);
 
         //then
-        assertThat(section(actual, "Used by"))
-            .contains("COSMOS-UK programme")
-            .doesNotContain("Soil moisture data");
-        assertThat(section(actual, "Data produced here"))
-            .contains("href=\"https://example.com/id/dataset\"")
-            .doesNotContain("COSMOS-UK programme");
-        assertThat(actual).doesNotContain("Unreleased soil data");
+        assertThat(section(actual, "Used by")).contains("COSMOS-UK programme");
+        assertThat(actual)
+            .doesNotContain("Soil moisture data")
+            .doesNotContain("Data produced")
+            .doesNotContain("Unreleased programme");
     }
 
     @Test
-    @DisplayName("a network lists programmes under Used by and datasets under Data produced by this network")
+    @DisplayName("a network lists the published programmes using it, and no datasets (dri-one #506)")
     void network() {
         //given
         val network = new MonitoringNetwork();
@@ -128,13 +124,11 @@ class MonitoringRelationshipsTemplateTest {
         val actual = render("_networkRelationships.ftlh", network);
 
         //then
-        assertThat(section(actual, "Used by"))
-            .contains("COSMOS-UK programme")
-            .doesNotContain("Soil moisture data");
-        assertThat(section(actual, "Data produced by this network"))
-            .contains("href=\"https://example.com/id/dataset\"")
-            .doesNotContain("COSMOS-UK programme");
-        assertThat(actual).doesNotContain("Unreleased soil data");
+        assertThat(section(actual, "Used by")).contains("COSMOS-UK programme");
+        assertThat(actual)
+            .doesNotContain("Soil moisture data")
+            .doesNotContain("Data produced")
+            .doesNotContain("Unreleased programme");
     }
 
     @Test
@@ -147,7 +141,7 @@ class MonitoringRelationshipsTemplateTest {
         network.setId("empty");
 
         //when / then
-        assertThat(render("_facilityRelationships.ftlh", facility)).doesNotContain("Data produced");
-        assertThat(render("_networkRelationships.ftlh", network)).doesNotContain("Data produced");
+        assertThat(render("_facilityRelationships.ftlh", facility)).doesNotContain("Used by");
+        assertThat(render("_networkRelationships.ftlh", network)).doesNotContain("Used by");
     }
 }

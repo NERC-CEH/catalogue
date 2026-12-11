@@ -44,7 +44,6 @@ dcterms:publisher
 dcterms:isPartOf <https://catalogue.ceh.ac.uk/id/000012345>, <https://catalogue.ceh.ac.uk/id/000054321> ;
 dcterms:replaces <https://catalogue.ceh.ac.uk/id/111112345>, <https://catalogue.ceh.ac.uk/id/111154321> ;
 dcterms:relation <https://catalogue.ceh.ac.uk/id/222212345>, <https://catalogue.ceh.ac.uk/id/222254321> ;
-doo:utilises <https://catalogue.ceh.ac.uk/id/333312345>, <https://catalogue.ceh.ac.uk/id/333354321> ;
 dcterms:isReferencedBy
 <https://test-admin-url.ac.uk> ;
 geo:hasGeometry :f8eb7ef3-cd5d-4931-8a4b-ef9ea2b13a16_geom0 ;

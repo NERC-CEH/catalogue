@@ -11,7 +11,6 @@ import uk.ac.ceh.gateway.catalogue.model.MetadataDocument;
 import uk.ac.ceh.gateway.catalogue.model.PermissionDeniedException;
 import uk.ac.ceh.gateway.catalogue.model.Relationship;
 import uk.ac.ceh.gateway.catalogue.model.RelationshipTargetCheckException;
-import uk.ac.ceh.gateway.catalogue.monitoring.Utilises;
 import uk.ac.ceh.gateway.catalogue.permission.PermissionService;
 import uk.ac.ceh.gateway.catalogue.relationships.RelationshipRules;
 
@@ -23,14 +22,13 @@ import java.util.stream.Collectors;
 
 /**
  * Rejects a save that adds a relationship to a kind of record that relationship cannot point
- * at, e.g. a "produced at" ({@code doo:utilises}) link to anything but a monitoring facility
- * or network. {@link RelationshipRules} holds the rules, and the editor's record picker only
+ * at, e.g. a programme's {@code doo:utilises} link to anything but a monitoring facility or
+ * network. {@link RelationshipRules} holds the rules, and the editor's record picker only
  * offers what they allow, but the API and hand-edited JSON bypass the picker (dri-one #404,
  * #439). A relationship with no rule is open and never checked.
  *
  * <p>Like {@link NoNewMojibake}, only relationships this save <em>introduces</em> are
- * checked. One already stored is left alone, so a record holding one stays editable; for
- * {@code doo:utilises} its page and JSON drop it anyway ({@link Utilises#targets}). Checking
+ * checked. One already stored is left alone, so a record holding one stays editable. Checking
  * only new relationships also keeps an ordinary save from reading every target it already
  * points at.
  */
