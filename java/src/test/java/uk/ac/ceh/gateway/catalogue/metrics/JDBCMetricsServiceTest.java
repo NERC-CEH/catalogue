@@ -1053,7 +1053,7 @@ class JDBCMetricsServiceTest {
         insert("view", 1721952000L, DOC4, 2, "test4", "a");      // in range, type a, other document
 
         val result = service.getMetricsReport(
-            Instant.parse("2024-07-26T00:00:00Z"), Instant.parse("2024-07-27T23:59:59Z"),
+            Instant.parse("2024-07-26T00:00:00Z"), Instant.parse("2024-07-28T00:00:00Z"),
             "views", "descending", List.of("a"), DOC1, 5);
 
         assertThat(result.toString(), equalTo("[" + row(DOC1, "test1", "a", 4, 1) + "]"));

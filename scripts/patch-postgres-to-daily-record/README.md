@@ -19,9 +19,8 @@ schema changes, but on a patched database they are all no-ops, so it only checks
 records version 2. It takes no time on any size of table.
 
 The script is safe to run on any of these: hourly rows, daily rows from the earlier version of this patch (still
-with `counted_from` and `counted_until`), or an already reshaped table. If an earlier `V2` is recorded in
-`metrics.flyway_schema_history` (for example on a test server that ran the earlier release), the script removes that
-row. The new `V2` has a different checksum, and Flyway would otherwise refuse to start metrics.
+with `counted_from` and `counted_until`), or an already reshaped table. It does not touch
+`metrics.flyway_schema_history`.
 
 Indexes after the patch:
 
@@ -32,7 +31,20 @@ Indexes after the patch:
 | `idx_metric_counts_counted_from` | **dropped** (replaced by `idx_metric_counts_counted_on`) | — |
 | `idx_metric_counts_counted_on` `(counted_on) INCLUDE (document_id, metric_type, amount)` | **added** | date-range report |
 
-## 0. Timing
+## 0. Check the cluster
+
+The `eidc` namespace exists on both staging and production, so every `kubectl` command below names the
+production context explicitly with `--context rke2-prod-cluster`. Confirm that context exists and reaches the
+right cluster before starting:
+
+```bash
+kubectl config get-contexts rke2-prod-cluster
+kubectl --context rke2-prod-cluster -n eidc get pod catalogue-db-0
+```
+
+To patch staging instead, replace `rke2-prod-cluster` with the staging context in every command.
+
+## Timing
 
 **Patch while metrics are off: after the catalogue is running without the `metrics` profile, and before the new
 image is deployed.**
@@ -72,13 +84,13 @@ The patch is still safe to run, but those counts are gone.
 Confirm nothing is writing. Run this twice, a few minutes apart; the number must not change:
 
 ```bash
-kubectl -n eidc exec catalogue-db-0 -- psql -U catalogue -d catalogue -c "SELECT max(id) FROM metrics.metric_counts;"
+kubectl --context rke2-prod-cluster -n eidc exec catalogue-db-0 -- psql -U catalogue -d catalogue -c "SELECT max(id) FROM metrics.metric_counts;"
 ```
 
 ## 3. Back up
 
 ```bash
-kubectl -n eidc exec catalogue-db-0 -- pg_dump -U catalogue -d catalogue -n metrics -Fc > metrics_pre_daily.dump
+kubectl --context rke2-prod-cluster -n eidc exec catalogue-db-0 -- pg_dump -U catalogue -d catalogue -n metrics -Fc > metrics_pre_daily.dump
 ls -l metrics_pre_daily.dump
 ```
 
@@ -88,8 +100,8 @@ way back.
 ## 4. Copy the script to the Postgres pod
 
 ```bash
-kubectl -n eidc exec catalogue-db-0 -c postgres -- mkdir -p /tmp/migration
-kubectl -n eidc cp 01_daily_metric_counts.sql catalogue-db-0:/tmp/migration/01_daily_metric_counts.sql -c postgres
+kubectl --context rke2-prod-cluster -n eidc exec catalogue-db-0 -c postgres -- mkdir -p /tmp/migration
+kubectl --context rke2-prod-cluster -n eidc cp 01_daily_metric_counts.sql catalogue-db-0:/tmp/migration/01_daily_metric_counts.sql -c postgres
 ```
 
 ## 5. PostgreSQL: patch
@@ -98,19 +110,19 @@ The patch can run for a long time, so run it **inside the pod, in the background
 `kubectl exec` session and that session dropped, Postgres would roll everything back.
 
 ```bash
-kubectl -n eidc exec catalogue-db-0 -- sh -c \
+kubectl --context rke2-prod-cluster -n eidc exec catalogue-db-0 -- sh -c \
   'cd /tmp/migration && nohup psql -X -U catalogue -d catalogue -f 01_daily_metric_counts.sql > patch.log 2>&1 &'
 ```
 
 Follow progress:
 
 ```bash
-kubectl -n eidc exec catalogue-db-0 -- tail -f /tmp/migration/patch.log
+kubectl --context rke2-prod-cluster -n eidc exec catalogue-db-0 -- tail -f /tmp/migration/patch.log
 ```
 
 It has finished when the log ends with `ANALYZE` (success) or an `ERROR` line (rolled back, nothing changed).
 
-For a small table you can instead log in (`kubectl -n eidc exec -it catalogue-db-0 -- psql -U catalogue -d catalogue`)
+For a small table you can instead log in (`kubectl --context rke2-prod-cluster -n eidc exec -it catalogue-db-0 -- psql -U catalogue -d catalogue`)
 and run `\cd /tmp/migration` then `\i 01_daily_metric_counts.sql`.
 
 ## 6. Verify the result
@@ -148,7 +160,6 @@ CREATE INDEX          -- ux_metric_counts_document_type_day
 CREATE INDEX          -- idx_metric_counts_counted_on
 DO                    -- totals check passed: every document's view and download totals are unchanged
 COMMENT
-DO                    -- any earlier V2 removed from flyway_schema_history
 --- After: rows and total amount per metric type
  metric_type | row_count |  amount
 -------------+-----------+---------
@@ -225,7 +236,7 @@ GROUP BY 1, 2;
 ## 8. Clean up
 
 ```bash
-kubectl -n eidc exec catalogue-db-0 -c postgres -- rm -rf /tmp/migration
+kubectl --context rke2-prod-cluster -n eidc exec catalogue-db-0 -c postgres -- rm -rf /tmp/migration
 ```
 
 Keep `metrics_pre_daily.dump` until the release is settled. Do not commit `*.dump` to the repository.
@@ -239,7 +250,7 @@ Keep `metrics_pre_daily.dump` until the release is settled. Do not commit `*.dum
   is the only way back to the hourly table (this loses every count since step 2):
 
   ```bash
-  kubectl -n eidc exec -i catalogue-db-0 -- pg_restore -U catalogue -d catalogue --clean --if-exists -n metrics < metrics_pre_daily.dump
+  kubectl --context rke2-prod-cluster -n eidc exec -i catalogue-db-0 -- pg_restore -U catalogue -d catalogue --clean --if-exists -n metrics < metrics_pre_daily.dump
   ```
 
 - **After step 7:** restore the dump as above, then redeploy the previous image. This loses every count since

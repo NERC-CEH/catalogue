@@ -18,9 +18,7 @@
 --   * hourly rows (counted_from, counted_until)                     -> rolled up and reshaped
 --   * daily rows from the earlier version of this script (both columns) -> reshaped
 --   * already reshaped (counted_on only)                            -> rebuilds the same rows
--- It creates exactly what V2__daily_metric_counts.sql creates, so V2 is then a no-op. If an earlier
--- V2 was already recorded in flyway_schema_history, that row is removed so the new V2 is recorded
--- instead of failing Flyway's checksum validation.
+-- It creates exactly what V2__daily_metric_counts.sql creates, so V2 is then a no-op.
 \set ON_ERROR_STOP on
 \timing on
 BEGIN;
@@ -127,15 +125,6 @@ BEGIN
 END $$;
 
 COMMENT ON COLUMN metric_counts.counted_on IS 'The UTC day the amount was counted in, as 00:00:00 UTC';
-
--- An earlier V2 recorded here has a different checksum from the new V2, and Flyway would refuse to
--- start metrics. Remove it: the new V2 is a no-op on this table and records itself on next startup.
-DO $$
-BEGIN
-    IF to_regclass('metrics.flyway_schema_history') IS NOT NULL THEN
-        DELETE FROM flyway_schema_history WHERE version = '2';
-    END IF;
-END $$;
 
 \echo '--- After: rows and total amount per metric type'
 SELECT metric_type, count(*) AS row_count, sum(amount) AS amount

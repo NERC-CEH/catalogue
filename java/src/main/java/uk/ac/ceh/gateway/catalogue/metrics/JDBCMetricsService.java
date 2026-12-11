@@ -58,7 +58,6 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
     @NonNull private final Map<String, Set<String>> downloaded;
     @NonNull private final JdbcTemplate jdbcTemplate;
     @NonNull private final Flyway flyway;
-    private volatile long lastRun;
     private final Clock clock;
     private final DocumentRepository documentRepository;
 
@@ -153,7 +152,6 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
         log.info("Creating");
         this.meterRegistry = meterRegistry;
         this.clock = clock;
-        this.lastRun = clock.instant().getEpochSecond();
         this.documentRepository = documentRepository;
         this.jdbcTemplate = new JdbcTemplate(dataSource);
         this.flyway = flyway(dataSource).load();
@@ -390,11 +388,9 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
             log.warn("Metrics database unavailable, keeping counts in memory until the next sync");
             return false;
         }
-        val windowStart = lastRun;
         val windowEnd = clock.instant().getEpochSecond();
-        lastRun = windowEnd;
-        val views = syncTable(VIEW, viewed, windowStart, windowEnd, deadline);
-        val downloads = syncTable(DOWNLOAD, downloaded, windowStart, windowEnd, deadline);
+        val views = syncTable(VIEW, viewed, windowEnd, deadline);
+        val downloads = syncTable(DOWNLOAD, downloaded, windowEnd, deadline);
         if (!views.complete() || !downloads.complete()) {
             return false;
         }
@@ -423,7 +419,7 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
     }
 
     private SyncResult syncTable(String metricType, Map<String, Set<String>> tableMap,
-                                 long windowStart, long windowEnd, Deadline deadline) {
+                                 long windowEnd, Deadline deadline) {
         Map<String, Integer> drained = new HashMap<>();
         synchronized (tableMap) {
             tableMap.forEach((doc, addrs) -> drained.put(doc, addrs.size()));
@@ -432,7 +428,7 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
         if (drained.isEmpty()) {
             return SyncResult.NOTHING;
         }
-        return syncDBHelper(metricType, drained, windowStart, windowEnd, deadline);
+        return syncDBHelper(metricType, drained, windowEnd, deadline);
     }
 
     /**
@@ -495,7 +491,7 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
     }
 
     private SyncResult syncDBHelper(String metricType, Map<String, Integer> drained,
-                                    long windowStart, long windowEnd, Deadline deadline) {
+                                    long windowEnd, Deadline deadline) {
         int written = 0;
         int skippedDocuments = 0;
         int skippedAmount = 0;
@@ -531,7 +527,7 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
                 log.error("Error reading document from repository {}; keeping the count without a title", doc, e);
             }
             try {
-                insertCount(id.get(), metricType, amount, windowStart, windowEnd, title, recordType);
+                insertCount(id.get(), metricType, amount, windowEnd, title, recordType);
                 countRecord(metricType, WRITTEN);
                 written++;
             } catch (DataAccessException e) {
@@ -548,7 +544,7 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
         return new SyncResult(!writeFailed, written);
     }
 
-    private void insertCount(UUID id, String metricType, int amount, long windowStart, long windowEnd,
+    private void insertCount(UUID id, String metricType, int amount, long windowEnd,
                              @Nullable String title, @Nullable String recordType) {
         jdbcTemplate.execute((java.sql.Connection connection) -> {
             val autoCommit = connection.getAutoCommit();
