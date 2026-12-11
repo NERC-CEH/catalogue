@@ -30,9 +30,9 @@ class RelationshipRulesControllerTest {
     }
 
     @Test
-    @DisplayName("produced at searches facilities and networks in eidc and ukceh")
+    @DisplayName("a programme's utilises searches facilities and networks in eidc and ukceh")
     void utilises() {
-        assertThat(controller.rules("dataset").get(UTILISES))
+        assertThat(controller.rules("monitoringProgramme").get(UTILISES))
             .isEqualTo(new Targets(List.of("Monitoring facility", "Monitoring network"), List.of("eidc", "ukceh")));
     }
 

@@ -55,9 +55,9 @@ public final class RelationshipRules {
     );
 
     /**
-     * Facilities and networks live in {@code ukceh} (and {@code ukeof}), not where most datasets do,
-     * so {@code doo:utilises} searches across catalogues. {@code ukeof} is left out for now
-     * (dri-one #439) and may be added later.
+     * Facilities and networks live in {@code ukceh} (and {@code ukeof}), not always where the
+     * record linking to them does, so {@code doo:utilises} searches across catalogues.
+     * {@code ukeof} is left out for now (dri-one #439) and may be added later.
      */
     static final List<String> MONITORING_SITE_CATALOGUES = List.of("eidc", "ukceh");
 

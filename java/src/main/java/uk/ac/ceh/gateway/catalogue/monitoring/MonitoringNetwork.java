@@ -115,16 +115,6 @@ public class MonitoringNetwork extends AbstractMetadataDocument implements WellK
             .orElseGet(Collections::emptyList);
     }
 
-    @JsonIgnore
-    public List<Link> getUtilisingProgrammes() {
-        return Utilises.programmes(getRelUtilisedBy());
-    }
-
-    @JsonIgnore
-    public List<Link> getProducedDataResources() {
-        return Utilises.dataResources(getRelUtilisedBy());
-    }
-
     @JsonProperty("relSupersedes")
     public List<Link> getRelSupersedes() {
         return Optional.ofNullable(relSupersedes)

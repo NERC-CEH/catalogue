@@ -1667,61 +1667,22 @@ public class RdfTurtleTest {
             }
 
             @Test
-            @DisplayName("doo:utilises: a withdrawn target is not linked, a published one still is")
-            void utilisesFiltersWithdrawnTargets() {
-                // doo:utilises (dri-one #325) was added to _body.ftl after the availability filter
-                // (dri-one #327) and did not pick it up, so it was the one relationship predicate
-                // that could still point at a withdrawn record.
-                val document = dataset("dangleutilises");
+            @DisplayName("doo:utilises is not exported for a dataset (dri-one #506)")
+            void utilisesIsNotExported() {
+                // doo:utilises links a programme to the facilities it runs at. Datasets were
+                // offered it as "Produced at", but it is the wrong predicate, so a link left in
+                // the store from that time must not reach the public graph.
+                val document = dataset("utilises");
                 given(jenaLookupService.relationships(document.getUri(), IS_PART_OF)).willReturn(List.of());
                 given(jenaLookupService.relationships(document.getUri(), REPLACES)).willReturn(List.of());
                 given(jenaLookupService.relationships(document.getUri(), RELATION)).willReturn(List.of());
-                given(jenaLookupService.relationships(document.getUri(), UTILISES)).willReturn(List.of(
-                    Link.builder().href("https://example.com/id/facilityLive").availability("Available").build(),
-                    Link.builder().href("https://example.com/id/facilityGone").availability("Deleted").build()
+                lenient().when(jenaLookupService.relationships(document.getUri(), UTILISES)).thenReturn(List.of(
+                    Link.builder().href("https://example.com/id/facilityLive").availability("Available").build()
                 ));
 
                 template("rdf/ttl.ftl", document);
 
-                assertTrue(model.contains(
-                    createResource(document.getUri()),
-                    createProperty(UTILISES),
-                    createResource("https://example.com/id/facilityLive")
-                ));
-                assertFalse(model.contains(
-                    createResource(document.getUri()),
-                    createProperty(UTILISES),
-                    createResource("https://example.com/id/facilityGone")
-                ));
-            }
-
-            @Test
-            @DisplayName("doo:utilises: a facility with an operational status, not an availability, is still linked")
-            void utilisesKeepsFacilityTargets() {
-                // A monitoring facility's ?availability binds from doo:operationalStatus
-                // ("Operational"/"Closed"), never "Deleted", so the filter must be a no-op for the
-                // usual case rather than dropping every facility link.
-                val document = dataset("dangleutilisesfacility");
-                given(jenaLookupService.relationships(document.getUri(), IS_PART_OF)).willReturn(List.of());
-                given(jenaLookupService.relationships(document.getUri(), REPLACES)).willReturn(List.of());
-                given(jenaLookupService.relationships(document.getUri(), RELATION)).willReturn(List.of());
-                given(jenaLookupService.relationships(document.getUri(), UTILISES)).willReturn(List.of(
-                    Link.builder().href("https://example.com/id/cosmosMorley").availability("Operational").build(),
-                    Link.builder().href("https://example.com/id/cosmosClosed").availability("Closed").build()
-                ));
-
-                template("rdf/ttl.ftl", document);
-
-                assertTrue(model.contains(
-                    createResource(document.getUri()),
-                    createProperty(UTILISES),
-                    createResource("https://example.com/id/cosmosMorley")
-                ));
-                assertTrue(model.contains(
-                    createResource(document.getUri()),
-                    createProperty(UTILISES),
-                    createResource("https://example.com/id/cosmosClosed")
-                ));
+                assertFalse(model.contains(createResource(document.getUri()), createProperty(UTILISES), (RDFNode) null));
             }
 
             @Test
