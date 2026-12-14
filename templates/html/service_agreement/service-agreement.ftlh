@@ -197,7 +197,7 @@
               </#if>
               <div class="authors mt-4">
                   <h3>Authors</h3>
-                  <p>This information will be used in discovery metadata for this dataset (the catalogue record).  <a href="https://eidc.ac.uk/policies/retentionPersonalData">See our policy on retention and use of personal data</a>.</p>
+                  <p>This information will be used in discovery metadata for this dataset (the catalogue record).  <a href="https://eidc.ac.uk/policies/retentionPersonalData">See our policy on retention and use of personal data</a>. All correspondence / contact details will be published in a public data catalogue and held in EIDC systems.</p>
 
                   <#if authors?has_content && authors?size gt 0 >
                       <@displayAuthors/>
@@ -358,7 +358,7 @@
     <#list authors>
         <ul>
             <li>Authors are listed below in the order in which they will appear in the citation</li>
-            <li>Details of the authors listed below will be published in a public data catalogue and held in EIDC systems. UK law requires us to inform all individuals that they are being proposed as an author. A current, valid email address (or phone number) for all living authors is therefore required.  Those without valid contact details are not eligible for authorship</li>
+            <li>Name and organisation of the authors listed below will be published in a public data catalogue. Email addresses will be held in secure, internal EIDC systems. UK law requires us to inform all individuals that they are being proposed as an author. A current, valid email address (or phone number) for all living authors is therefore required.  Those without valid contact details are not eligible for authorship</li>
             <li>Please see our <a href="http://eidc.ac.uk/policies/privacy" target="_blank" rel="noopener noreferrer" >Privacy Notice</a> for further information</li>
             </ul>
         <div class="tbl tbl--collapse tbl--authors">
