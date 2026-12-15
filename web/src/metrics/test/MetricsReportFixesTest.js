@@ -19,10 +19,11 @@ describe('Metrics report', () => {
         <input name="endDate" value="2026-10-13">
         <input name="docId" value="abcd1234-abcd-1234-abcd-1234abcd1234">
       </form>
-      <table id="mt"><tbody><tr><td>old</td><td>Old record</td><td>dataset</td><td>1</td><td>2</td></tr></tbody></table>`)
+      <table id="mt"><thead><tr><th>Document ID</th><th>Title</th><th>Type</th><th>Views</th><th>Downloads</th></tr></thead><tbody><tr><td>old</td><td>Old record</td><td>dataset</td><td>1</td><td>2</td></tr></tbody></table>`)
     app = new MetricsReportApp()
   })
 
+  // Tables made into DataTables are wrapped; emptying the body removes them all
   afterEach(() => $(document.body).empty())
 
   it('clears a filter emptied on the form', () => {
@@ -104,11 +105,12 @@ describe('Metrics report', () => {
       expect(cells(results)).toEqual(['No records match these filters.'])
     })
 
-    it('does not read a message row on the page as a record', () => {
+    it('does not read rows left on the page as records', () => {
       $('#mt tbody').html('<tr><td colspan="5">No records match these filters.</td></tr>')
-      // eslint-disable-next-line no-new
-      new MetricsReportResults({ el: '#mt', model: app })
+      const results = new MetricsReportResults({ el: '#mt', model: app })
+      // The model keeps its default (no records) and the table starts empty
       expect(app.get('metricsReport')).toEqual([])
+      expect(results.dataTable.rows().count()).toBe(0)
     })
   })
 

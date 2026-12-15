@@ -5,7 +5,7 @@
   <@m.relationships relBelongsToNetwork "Belongs to these networks"/>
 
   <@m.inverseRelationships relUsedBy "Used by"  />
-  <@m.inverseRelationships utilisingResearchActivities "Used by"  />
+  <@m.inverseRelationships relUtilisedBy "Used by"  />
 
   <@m.relationships relSupersedes "Supersedes" />
   <@m.inverseRelationships relSupersededBy "Superseded by"  />

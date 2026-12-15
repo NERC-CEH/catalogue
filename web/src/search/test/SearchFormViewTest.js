@@ -119,6 +119,101 @@ describe('Test SearchFormView', () => {
     })
   })
 
+  /*
+   * dri-one #569: the swap between the input and the textarea animates the box's height
+   * rather than jumping. Which control is live still changes at once (the tests above).
+   */
+  describe('term box resize animation', () => {
+    const fullHeight = (control) => {
+      const saved = control.style.cssText
+      control.style.cssText = ''
+      const height = control.offsetHeight
+      control.style.cssText = saved
+      return height
+    }
+
+    afterEach(() => vi.restoreAllMocks())
+
+    it('grows the textarea from the height of the input it replaces', () => {
+      const inputHeight = input()[0].offsetHeight
+
+      model.set('semantic', true)
+
+      const style = textarea()[0].style
+      expect(style.transition).toContain('height')
+      expect(style.height).toBe(`${fullHeight(textarea()[0])}px`)
+      expect(fullHeight(textarea()[0])).toBeGreaterThan(inputHeight)
+    })
+
+    it('shrinks back into the input when semantic mode is turned off', () => {
+      model.set('semantic', true)
+      textarea()[0].dispatchEvent(new TransitionEvent('transitionend', { propertyName: 'height' }))
+      const textareaHeight = textarea()[0].offsetHeight
+
+      model.set('semantic', false)
+
+      expect(input()[0].style.transition).toContain('height')
+      expect(textareaHeight).toBeGreaterThan(fullHeight(input()[0]))
+    })
+
+    it('hands the height back to the stylesheet once the animation ends', () => {
+      model.set('semantic', true)
+
+      textarea()[0].dispatchEvent(new TransitionEvent('transitionend', { propertyName: 'height' }))
+
+      expect(textarea()[0].style.height).toBe('')
+      expect(textarea()[0].style.transition).toBe('')
+    })
+
+    it('ignores the end of an unrelated transition', () => {
+      model.set('semantic', true)
+
+      textarea()[0].dispatchEvent(new TransitionEvent('transitionend', { propertyName: 'border-color' }))
+
+      expect(textarea()[0].style.transition).toContain('height')
+    })
+
+    it('ends the animation even if transitionend never fires', () => {
+      vi.useFakeTimers()
+      try {
+        model.set('semantic', true)
+
+        vi.advanceTimersByTime(1000)
+
+        expect(textarea()[0].style.height).toBe('')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('leaves no inline height on a control hidden mid animation', () => {
+      model.set('semantic', true)
+
+      model.set('semantic', false)
+
+      expect(textarea()[0].style.height).toBe('')
+      expect(textarea()[0].style.transition).toBe('')
+    })
+
+    it('does not animate when the page loads already in semantic mode', () => {
+      build({ semantic: true })
+
+      expect(textarea()[0].style.height).toBe('')
+      expect(textarea()[0].style.transition).toBe('')
+    })
+
+    it('does not animate when the user prefers reduced motion', () => {
+      vi.spyOn(window, 'matchMedia').mockImplementation(query => ({
+        matches: query === '(prefers-reduced-motion: reduce)'
+      }))
+
+      model.set('semantic', true)
+
+      expect(textarea()[0].style.height).toBe('')
+      expect(textarea()[0].style.transition).toBe('')
+    })
+  })
+
   describe('semantic mode query submission', () => {
     beforeEach(() => {
       model.set({ semantic: true, term: 'rivers' })
@@ -174,6 +269,67 @@ describe('Test SearchFormView', () => {
       $('#searchForm button[type=submit]').trigger('click')
 
       expect(model.get('term')).toBe('rivers in the uplands of Wales')
+    })
+  })
+
+  /*
+   * A textarea never submits its form by itself, so before dri-one #569 Enter only ever added a
+   * new line and the button was the only way to run a semantic search.
+   */
+  describe('keyboard in the semantic textarea', () => {
+    const keydown = (init) => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
+      textarea()[0].dispatchEvent(event)
+      return event
+    }
+
+    beforeEach(() => {
+      model.set({ semantic: true, term: 'rivers' })
+      textarea().val('rivers in the uplands of Wales')
+    })
+
+    it('runs the search on Enter', () => {
+      const event = keydown({ key: 'Enter' })
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(model.get('term')).toBe('rivers in the uplands of Wales')
+    })
+
+    it('runs the search on Enter even when the term is unchanged, like the button', () => {
+      textarea().val('rivers')
+      vi.spyOn(model, 'searchNow').mockImplementation(() => {})
+
+      keydown({ key: 'Enter' })
+
+      expect(model.searchNow).toHaveBeenCalled()
+    })
+
+    it('leaves Shift+Enter to insert a new line', () => {
+      const event = keydown({ key: 'Enter', shiftKey: true })
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(model.get('term')).toBe('rivers')
+    })
+
+    it('does not search on the Enter that confirms an IME composition', () => {
+      const event = keydown({ key: 'Enter', isComposing: true })
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(model.get('term')).toBe('rivers')
+    })
+
+    it('does not search on the IME confirmation Safari reports as keyCode 229', () => {
+      const event = keydown({ key: 'Enter', keyCode: 229 })
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(model.get('term')).toBe('rivers')
+    })
+
+    it('ignores other keys', () => {
+      const event = keydown({ key: 'a' })
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(model.get('term')).toBe('rivers')
     })
   })
 

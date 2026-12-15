@@ -13,6 +13,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
@@ -67,8 +69,9 @@ public class ExceptionControllerHandler extends ResponseEntityExceptionHandler {
             logger.warn(message);
         } else if (BAD_REQUEST.equals(statusCode)) {
             // A malformed request is the caller's fault, not a server failure. Logging it at ERROR
-            // meant a crawler walking stale sort/facet links filled the log with false alarms.
-            logger.warn(message);
+            // meant a crawler walking stale sort/facet links filled the log with false alarms. The
+            // request is logged (not returned) because a bare "400 BAD_REQUEST" can't be traced.
+            logger.warn(message + currentRequestDescription());
         } else if (NOT_ACCEPTABLE.equals(statusCode)) {
             // Likewise the caller's choice: a harvester asking for a format a record doesn't have,
             // such as JSON-LD for a non-Gemini record (dri-one #409)
@@ -81,6 +84,24 @@ public class ExceptionControllerHandler extends ResponseEntityExceptionHandler {
             }
         }
         return new ResponseEntity<>(new ErrorResponse(message), headers, statusCode);
+    }
+
+    /**
+     * The method and URI, query string included, of the request being handled, as " [GET /path?q]".
+     * Read from {@link RequestContextHolder} because most handlers reach handleExceptionInternal
+     * without a {@link WebRequest}. Empty outside a request.
+     */
+    private static String currentRequestDescription() {
+        if (RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes attributes) {
+            return describe(attributes.getRequest());
+        }
+        return "";
+    }
+
+    /** A request's method and URI, query string included, as " [GET /path?q]", for log lines. */
+    public static String describe(HttpServletRequest request) {
+        String query = request.getQueryString();
+        return " [" + request.getMethod() + " " + request.getRequestURI() + (query != null ? "?" + query : "") + "]";
     }
 
     private ResponseEntity<Object> handleExceptionInternal(Exception ex, Object body, HttpStatus status) {

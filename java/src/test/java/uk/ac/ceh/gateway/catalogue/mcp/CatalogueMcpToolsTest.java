@@ -5,6 +5,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ai.tool.method.MethodToolCallbackProvider;
@@ -17,6 +20,7 @@ import uk.ac.ceh.gateway.catalogue.model.Permission;
 import uk.ac.ceh.gateway.catalogue.repository.DocumentRepository;
 import uk.ac.ceh.gateway.catalogue.repository.DocumentRepositoryException;
 import uk.ac.ceh.gateway.catalogue.search.Searcher;
+import uk.ac.ceh.gateway.catalogue.search.SemanticSearcher;
 
 import java.util.Arrays;
 import java.util.List;
@@ -24,6 +28,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * The tool methods used to carry {@code @SneakyThrows}, which threw the checked exceptions of
@@ -38,6 +43,7 @@ class CatalogueMcpToolsTest {
     @Mock private Searcher searcher;
     @Mock private DocumentRepository documentRepository;
     @Mock private CatalogueService catalogueService;
+    @Mock private SemanticSearcher semanticSearcher;
 
     private CatalogueMcpTools tools;
 
@@ -130,6 +136,30 @@ class CatalogueMcpToolsTest {
     void semanticSearchWithoutTheProfileAnswersTheModel() {
         assertThat(tools.semanticSearch("upland river water quality", "eidc"))
             .contains("not configured");
+    }
+
+    /**
+     * dri-one #570: with no real query there is nothing to embed, and embedding "*" or a blank
+     * string through Bedrock costs a call and returns arbitrary records. The model is told what
+     * to do instead, and the searcher is never reached.
+     */
+    @ParameterizedTest(name = "query={0}")
+    @NullSource
+    @ValueSource(strings = {"", "   ", "*", " * "})
+    @DisplayName("Semantic search without a query answers the model and makes no Bedrock call")
+    void semanticSearchWithoutAQueryAnswersTheModel(String query) {
+        tools = new CatalogueMcpTools(
+            searcher,
+            Optional.of(semanticSearcher),
+            documentRepository,
+            catalogueService,
+            new ObjectMapper()
+        );
+
+        assertThat(tools.semanticSearch(query, "eidc"))
+            .contains("needs a natural language query")
+            .contains("searchCatalogue");
+        verifyNoInteractions(semanticSearcher);
     }
 
     @Test

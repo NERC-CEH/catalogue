@@ -86,9 +86,6 @@
     <#list jena.relationships(uri, "http://purl.org/dc/terms/relation")?filter(item -> item.availability != "Deleted")>
       dcterms:relation <#items as item><${item.href}><#sep>, </#items> ;
     </#list>
-    <#list jena.relationships(uri, "https://digital.ceh.ac.uk/ontology/doo/utilises")?filter(item -> item.availability != "Deleted")>
-      doo:utilises <#items as item><${item.href}><#sep>, </#items> ;
-    </#list>
     <#-- requires / isRequiredBy / isReplacedBy name only published, non-withdrawn records: the
          inverse lookups return incoming nodes whatever their publication state, so a draft that
          requires or replaces this record must not be named in the public export.

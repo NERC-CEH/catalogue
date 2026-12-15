@@ -42,7 +42,7 @@ class RelatedTemplateTest {
     private static final String TOC = "html/dataResource/_toc.ftlh";
     private static final String TOC_LINK = "href=\"#segment-associations\"";
 
-    private static final String FACILITY = "https://catalogue.ceh.ac.uk/id/morley-cosmos";
+    private static final String RELATED = "https://catalogue.ceh.ac.uk/id/related";
 
     private Configuration configuration;
 
@@ -72,18 +72,17 @@ class RelatedTemplateTest {
 
     /**
      * Each relationship the "Related" section can show, set on its own. {@code _toc.ftlh} keeps its
-     * own copy of the section's guard, and relUtilises was added to one and not the other
-     * (dri-one #404): a dataset whose only relation was "Produced at" got the section with no
+     * own copy of the section's guard, and a relationship once reached one and not the other
+     * (dri-one #404): a dataset whose only relation was that one got the section with no
      * contents link to it.
      */
     static Stream<Arguments> relationships() {
-        List<Link> one = List.of(Link.builder().href(FACILITY).title("Linked record").build());
+        List<Link> one = List.of(Link.builder().href(RELATED).title("Linked record").build());
         return Stream.of(
             Arguments.of("relPartOf", (Consumer<GeminiDocument>) d -> d.setRelPartOf(one)),
             Arguments.of("relIsRequiredBy", (Consumer<GeminiDocument>) d -> d.setRelIsRequiredBy(one)),
             Arguments.of("relRequires", (Consumer<GeminiDocument>) d -> d.setRelRequires(one)),
-            Arguments.of("relRelation", (Consumer<GeminiDocument>) d -> d.setRelRelation(one)),
-            Arguments.of("relUtilises", (Consumer<GeminiDocument>) d -> d.setRelUtilises(one))
+            Arguments.of("relRelation", (Consumer<GeminiDocument>) d -> d.setRelRelation(one))
         );
     }
 
@@ -114,28 +113,6 @@ class RelatedTemplateTest {
 
         //when / then
         assertThat(render(TOC, document)).doesNotContain(TOC_LINK);
-    }
-
-    @Test
-    @DisplayName("lists the monitoring facilities a dataset was produced at")
-    void showsUtilisedFacilities() {
-        //given
-        val document = new GeminiDocument();
-        document.setRelUtilises(List.of(Link.builder()
-            .href(FACILITY)
-            .title("Morley COSMOS-UK site")
-            .publicationStatus("Published")
-            .build()));
-
-        //when
-        val actual = render(document);
-
-        //then
-        assertThat(actual)
-            .contains("<h2>Related</h2>")
-            .contains("associations-monitoring")
-            .contains("href=\"" + FACILITY + "\"")
-            .contains("Morley COSMOS-UK site");
     }
 
     @Test

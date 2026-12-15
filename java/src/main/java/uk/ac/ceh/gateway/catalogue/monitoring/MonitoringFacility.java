@@ -130,11 +130,6 @@ public class MonitoringFacility extends AbstractMetadataDocument implements Well
             .orElseGet(Collections::emptyList);
     }
 
-    @JsonIgnore
-    public List<Link> getUtilisingResearchActivities() {
-        return Utilises.researchActivities(getRelUtilisedBy());
-    }
-
     @JsonProperty("relSupersedes")
     public List<Link> getRelSupersedes() {
         return Optional.ofNullable(relSupersedes)

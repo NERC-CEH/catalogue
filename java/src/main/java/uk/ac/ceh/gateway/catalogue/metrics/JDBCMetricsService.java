@@ -19,8 +19,11 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Profile;
 import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.ArgumentPreparedStatementSetter;
+import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.core.RowMapperResultSetExtractor;
 import org.jspecify.annotations.NonNull;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -29,6 +32,7 @@ import uk.ac.ceh.gateway.catalogue.model.MetadataDocument;
 import uk.ac.ceh.gateway.catalogue.repository.DocumentRepository;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -36,6 +40,7 @@ import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.sql.DataSource;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 
@@ -101,6 +106,20 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
     private static final String FAILED = "failed";
     /** Cheap round trip proving the database is reachable when a sync had nothing to write. */
     private static final String PING = "SELECT 1";
+
+    /**
+     * How long the report query may run before PostgreSQL cancels it. The pool's socketTimeout (10s,
+     * application-metrics.properties) is for the record-page lookups, which must give up quickly; the
+     * report sums a year of counts and, with a cold cache, has been seen to take about 17s. It is
+     * admin-only, and the page shows it is loading, so it can wait longer.
+     */
+    static final Duration REPORT_QUERY_TIMEOUT = Duration.ofSeconds(60);
+    /**
+     * The report connection's network timeout while the report runs, above the query timeout so that a
+     * slow query is cancelled by PostgreSQL (leaving the connection usable) and this only catches a
+     * dead network. The connection's own timeout is put back afterwards.
+     */
+    static final Duration REPORT_NETWORK_TIMEOUT = REPORT_QUERY_TIMEOUT.plusSeconds(10);
 
     /**
      * Separate caches per count, not one shared cache: {@link #totalViews} and {@link #totalDownloads}
@@ -631,7 +650,38 @@ public class JDBCMetricsService implements MetricsService, ApplicationListener<A
             """.formatted(where, order);
         log.debug("Metrics report sql: {}", sql);
 
-        return jdbcTemplate.query(sql, new ReportMapper(), params.toArray());
+        return jdbcTemplate.execute((ConnectionCallback<List<Map<String, String>>>) connection ->
+            runReport(connection, sql, params.toArray()));
+    }
+
+    /**
+     * Runs the report with its own, longer limits ({@link #REPORT_QUERY_TIMEOUT},
+     * {@link #REPORT_NETWORK_TIMEOUT}) rather than the pool's socketTimeout, then puts the connection's
+     * network timeout back so the pooled connection keeps the pool's short one.
+     *
+     * <p>If the network timeout fires, pgjdbc closes the connection and putting the timeout back throws
+     * too. That failure is logged and dropped, so the report's own exception (the real cause) is the one
+     * thrown; Hikari resets the timeout when the connection returns to the pool anyway.</p>
+     */
+    static List<Map<String, String>> runReport(java.sql.Connection connection, String sql, Object[] args)
+        throws SQLException {
+        int networkTimeout = connection.getNetworkTimeout();
+        connection.setNetworkTimeout(Runnable::run, (int) REPORT_NETWORK_TIMEOUT.toMillis());
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            // PostgreSQL cancels the query itself, so it does not run on after the report gives up
+            statement.setQueryTimeout((int) REPORT_QUERY_TIMEOUT.toSeconds());
+            // Bound the same way as JdbcTemplate.query(sql, rowMapper, args)
+            new ArgumentPreparedStatementSetter(args).setValues(statement);
+            try (ResultSet rs = statement.executeQuery()) {
+                return new RowMapperResultSetExtractor<>(new ReportMapper()).extractData(rs);
+            }
+        } finally {
+            try {
+                connection.setNetworkTimeout(Runnable::run, networkTimeout);
+            } catch (SQLException e) {
+                log.warn("Could not put the connection's network timeout back after the metrics report", e);
+            }
+        }
     }
 
     static class ReportMapper implements RowMapper<Map<String, String>> {

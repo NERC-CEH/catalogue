@@ -4,6 +4,20 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [3.252.0] - 2026-12-10
+
+Semantic search (searching by meaning rather than exact words) is now easier to use: the search page explains what it does, the switch to turn it on sits beside that explanation, and pressing Enter runs the search (DRI-ONE-569). Opening semantic search without a search term no longer calls the AI service, so the page loads quickly and reliably (DRI-ONE-570). The usage metrics report page now loads its results in pages, starts with sensible default settings and shows clear messages when something goes wrong, instead of timing out on large reports (DRI-ONE-554). Contact names on record pages now line up correctly when a record lists several people in a group (DRI-ONE-559).
+
+Behind the scenes, the nightly clean-up of the record store is now switched off unless an environment turns it on, and the store is checked after each clean-up, so the fault that took the catalogue offline in September would now be caught straight away (DRI-ONE-340). Two kinds of unusual browser request that caused server errors are now answered properly, and rejected requests are logged in more detail to make problems easier to trace.
+
+## [3.251.2] - 2026-12-03
+
+The service agreement editor has been simplified for depositors: the file groups section is hidden for now, and the help text for listing files and describing a naming convention has been rewritten in plainer language (DRI-ONE-561). Behind the scenes, automated security scans of the source code now run on a weekly schedule.
+
+## [3.251.1] - 2026-11-30
+
+The list of expected files on the Hubbub upload page has been temporarily hidden.
+
 ## [3.251.0] - 2026-11-30
 
 This release ties service agreements much more closely to the data that depositors actually upload. Agreements can now list the expected files in groups, each with its agreed formats and sizes, and the Hubbub upload page shows those expected files and checks each upload against them (DRI-ONE-536, DRI-ONE-537). Depositors can try out a file name against a group's pattern before uploading (DRI-ONE-538). A naming convention can be written and edited again alongside the file groups (DRI-ONE-548), and formats and use constraints now carry over from the agreement onto the metadata record (DRI-ONE-535). Editors also get help finding and checking people's ORCID iDs, and the organisation look-up now shows where each organisation is based (DRI-ONE-534, DRI-ONE-417).

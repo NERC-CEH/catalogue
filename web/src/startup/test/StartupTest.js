@@ -303,11 +303,13 @@ describe('Page start-up', () => {
       expect(MessageView.made[0][0].model).toBe(app)
     })
 
-    it('metrics: the form, results and router on one report', async () => {
-      const MetricsReportApp = recording()
-      const MetricsReportForm = recording()
+    it('metrics: the form, results and router on one report, then a search for what the form shows', async () => {
+      // The router is made before the search, so a search in the URL is applied first
+      const order = []
+      const MetricsReportApp = recording(() => ({ doSearch: vi.fn() }))
+      const MetricsReportForm = recording(() => ({ search: vi.fn(() => order.push('search')) }))
       const MetricsReportResults = recording()
-      const SearchRouter = recording()
+      const SearchRouter = recording(() => { order.push('router'); return {} })
       vi.spyOn(load, 'metrics').mockResolvedValue({ MetricsReportApp, MetricsReportForm, MetricsReportResults })
       vi.spyOn(load, 'searchRouter').mockResolvedValue(SearchRouter)
 
@@ -317,6 +319,9 @@ describe('Page start-up', () => {
       expect(MetricsReportForm.made[0][0].el).toBe('#metrics-form')
       expect(MetricsReportResults.made[0][0]).toEqual({ el: '#metrics-table', model: app })
       expect(SearchRouter.made[0][0].model).toBe(app)
+      // The form's values are searched; app.doSearch would send none, so the server's defaults
+      expect(order).toEqual(['router', 'search'])
+      expect(app.doSearch).not.toHaveBeenCalled()
     })
 
     it('simple upload: to the dropzone\'s address', async () => {
