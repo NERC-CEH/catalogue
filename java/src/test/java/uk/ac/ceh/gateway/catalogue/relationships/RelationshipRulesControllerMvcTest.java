@@ -31,13 +31,13 @@ class RelationshipRulesControllerMvcTest extends AbstractMvcTest {
 
     @Test
     @SneakyThrows
-    void rulesForAProgramme() {
-        mvc.perform(get("/relationships/rules").queryParam("type", "monitoringProgramme"))
+    void rulesForAResearchActivity() {
+        mvc.perform(get("/relationships/rules").queryParam("type", "researchActivity"))
             .andExpect(status().isOk())
             .andExpect(content().contentType(MediaType.APPLICATION_JSON))
             .andExpect(jsonPath("$['" + RelationshipRules.UTILISES + "'].resourceTypes[0]").value("Monitoring facility"))
             .andExpect(jsonPath("$['" + RelationshipRules.UTILISES + "'].catalogues[1]").value("ukceh"))
-            .andExpect(jsonPath("$['" + RelationshipRules.REPLACES + "'].resourceTypes[0]").value("Monitoring programme"))
+            .andExpect(jsonPath("$['" + RelationshipRules.REPLACES + "'].resourceTypes[0]").value("Research activity"))
             // The contract RelationshipView relies on: own-catalogue rules arrive without the key
             .andExpect(jsonPath("$['" + RelationshipRules.REPLACES + "'].catalogues").doesNotExist())
             .andExpect(jsonPath("$['http://purl.org/dc/terms/relation']").doesNotExist());

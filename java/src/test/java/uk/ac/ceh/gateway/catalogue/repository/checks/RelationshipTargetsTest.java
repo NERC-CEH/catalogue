@@ -20,7 +20,7 @@ import uk.ac.ceh.gateway.catalogue.model.Relationship;
 import uk.ac.ceh.gateway.catalogue.model.RelationshipTargetCheckException;
 import uk.ac.ceh.gateway.catalogue.monitoring.MonitoringFacility;
 import uk.ac.ceh.gateway.catalogue.monitoring.MonitoringNetwork;
-import uk.ac.ceh.gateway.catalogue.monitoring.MonitoringProgramme;
+import uk.ac.ceh.gateway.catalogue.researchActivity.ResearchActivity;
 import uk.ac.ceh.gateway.catalogue.permission.PermissionService;
 
 import java.io.IOException;
@@ -68,8 +68,8 @@ class RelationshipTargetsTest {
     private static final String UTILISES = "https://digital.ceh.ac.uk/ontology/doo/utilises";
     private static final String BASE_URI = "https://catalogue.ceh.ac.uk";
 
-    private MonitoringProgramme programmeUtilising(String... targets) {
-        MonitoringProgramme document = (MonitoringProgramme) new MonitoringProgramme()
+    private ResearchActivity activityUtilising(String... targets) {
+        ResearchActivity document = (ResearchActivity) new ResearchActivity()
             .setMetadata(MetadataInfo.builder().build());
         document.setRelationships(Arrays.stream(targets)
             .map(target -> new Relationship(UTILISES, target))
@@ -82,7 +82,7 @@ class RelationshipTargetsTest {
     void addingAUtilisesLinkToAMonitoringFacilitySaves() {
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
-        MonitoringProgramme document = programmeUtilising(BASE_URI + "/id/morley");
+        ResearchActivity document = activityUtilising(BASE_URI + "/id/morley");
         given(documentIdentifierService.getBaseUri()).willReturn(BASE_URI);
         given(documentBundleReader.readBundle("cosmos")).willReturn(null); // a create: nothing stored yet
         given(documentBundleReader.readBundle("morley")).willReturn(new MonitoringFacility().setType("monitoringFacility"));
@@ -99,7 +99,7 @@ class RelationshipTargetsTest {
         // made every doo:utilises link created in the editor a 400.
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
-        MonitoringProgramme document = programmeUtilising("640ccee2-17c9-4b98-8de1-5dc3f6848c63");
+        ResearchActivity document = activityUtilising("640ccee2-17c9-4b98-8de1-5dc3f6848c63");
         given(documentIdentifierService.getBaseUri()).willReturn(BASE_URI);
         given(documentBundleReader.readBundle("cosmos")).willReturn(null); // a create: nothing stored yet
         given(documentBundleReader.readBundle("640ccee2-17c9-4b98-8de1-5dc3f6848c63")).willReturn(new MonitoringFacility().setType("monitoringFacility"));
@@ -113,7 +113,7 @@ class RelationshipTargetsTest {
     void addingAUtilisesLinkByBareIdToAnotherKindOfRecordThrows() {
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
-        MonitoringProgramme document = programmeUtilising("another-dataset");
+        ResearchActivity document = activityUtilising("another-dataset");
         given(documentIdentifierService.getBaseUri()).willReturn(BASE_URI);
         given(documentBundleReader.readBundle("cosmos")).willReturn(null); // a create: nothing stored yet
         given(documentBundleReader.readBundle("another-dataset")).willReturn(new GeminiDocument().setType("dataset"));
@@ -130,7 +130,7 @@ class RelationshipTargetsTest {
     void addingAUtilisesLinkToAMonitoringNetworkSaves() {
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
-        MonitoringProgramme document = programmeUtilising(BASE_URI + "/id/cosmos-uk");
+        ResearchActivity document = activityUtilising(BASE_URI + "/id/cosmos-uk");
         given(documentIdentifierService.getBaseUri()).willReturn(BASE_URI);
         given(documentBundleReader.readBundle("cosmos")).willReturn(null); // a create: nothing stored yet
         given(documentBundleReader.readBundle("cosmos-uk")).willReturn(new MonitoringNetwork().setType("monitoringNetwork"));
@@ -145,7 +145,7 @@ class RelationshipTargetsTest {
         // The editor only offers facilities and networks, but the API takes whatever JSON it is given.
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
-        MonitoringProgramme document = programmeUtilising(BASE_URI + "/id/another-dataset");
+        ResearchActivity document = activityUtilising(BASE_URI + "/id/another-dataset");
         given(documentIdentifierService.getBaseUri()).willReturn(BASE_URI);
         given(documentBundleReader.readBundle("cosmos")).willReturn(null); // a create: nothing stored yet
         given(documentBundleReader.readBundle("another-dataset")).willReturn(new GeminiDocument().setType("dataset"));
@@ -162,7 +162,7 @@ class RelationshipTargetsTest {
     void addingAUtilisesLinkOutsideTheCatalogueThrows() {
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
-        MonitoringProgramme document = programmeUtilising("https://example.com/id/morley");
+        ResearchActivity document = activityUtilising("https://example.com/id/morley");
         given(documentIdentifierService.getBaseUri()).willReturn(BASE_URI);
         given(documentBundleReader.readBundle("cosmos")).willReturn(null); // a create: nothing stored yet
 
@@ -179,7 +179,7 @@ class RelationshipTargetsTest {
         // The id comes from user-supplied JSON, so it must not be able to steer the datastore read.
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
-        MonitoringProgramme document = programmeUtilising(BASE_URI + "/id/../config");
+        ResearchActivity document = activityUtilising(BASE_URI + "/id/../config");
         given(documentIdentifierService.getBaseUri()).willReturn(BASE_URI);
         given(documentBundleReader.readBundle("cosmos")).willReturn(null); // a create: nothing stored yet
 
@@ -196,7 +196,7 @@ class RelationshipTargetsTest {
     void aUtilisesTargetThatCannotBeReadThrows() {
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
-        MonitoringProgramme document = programmeUtilising(BASE_URI + "/id/deleted");
+        ResearchActivity document = activityUtilising(BASE_URI + "/id/deleted");
         given(documentIdentifierService.getBaseUri()).willReturn(BASE_URI);
         given(documentBundleReader.readBundle("cosmos")).willReturn(null); // a create: nothing stored yet
         given(documentBundleReader.readBundle("deleted")).willThrow(new GitFileNotFoundException("no such file"));
@@ -216,8 +216,8 @@ class RelationshipTargetsTest {
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
         String target = BASE_URI + "/id/another-dataset";
-        given(documentBundleReader.readBundle("cosmos")).willReturn(programmeUtilising(target));
-        MonitoringProgramme incoming = programmeUtilising(target);
+        given(documentBundleReader.readBundle("cosmos")).willReturn(activityUtilising(target));
+        ResearchActivity incoming = activityUtilising(target);
         incoming.setTitle("A corrected title");
 
         //When / Then
@@ -307,7 +307,7 @@ class RelationshipTargetsTest {
         // a missing record is, and its content is never read.
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
-        MonitoringProgramme document = programmeUtilising("private-facility");
+        ResearchActivity document = activityUtilising("private-facility");
         given(documentIdentifierService.getBaseUri()).willReturn(BASE_URI);
         given(documentBundleReader.readBundle("cosmos")).willReturn(null); // a create: nothing stored yet
         given(permissionService.toAccess(user, "private-facility", "VIEW")).willReturn(false);
@@ -329,7 +329,7 @@ class RelationshipTargetsTest {
     void aTargetThatDoesNotExistIsRejectedLikeOneTheUserCannotView() {
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
-        MonitoringProgramme document = programmeUtilising("no-such-record");
+        ResearchActivity document = activityUtilising("no-such-record");
         given(documentIdentifierService.getBaseUri()).willReturn(BASE_URI);
         given(documentBundleReader.readBundle("cosmos")).willReturn(null); // a create: nothing stored yet
         given(permissionService.toAccess(user, "no-such-record", "VIEW"))
@@ -350,7 +350,7 @@ class RelationshipTargetsTest {
     private String missingTargetMessage(CatalogueUser user, String target) {
         given(permissionService.toAccess(user, "wrong-type", "VIEW")).willReturn(true);
         given(documentBundleReader.readBundle("wrong-type")).willReturn(new GeminiDocument().setType("dataset"));
-        MonitoringProgramme wrongType = programmeUtilising("wrong-type");
+        ResearchActivity wrongType = activityUtilising("wrong-type");
         String message = assertThrows(
             InvalidRelationshipTargetException.class,
             () -> check(user, wrongType)
@@ -366,7 +366,7 @@ class RelationshipTargetsTest {
         // back as "the wrong kind of record"; the user should simply try again.
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
-        MonitoringProgramme document = programmeUtilising("morley");
+        ResearchActivity document = activityUtilising("morley");
         given(documentIdentifierService.getBaseUri()).willReturn(BASE_URI);
         given(documentBundleReader.readBundle("cosmos")).willReturn(null); // a create: nothing stored yet
         given(permissionService.toAccess(user, "morley", "VIEW")).willThrow(new PermissionDeniedException(
@@ -384,7 +384,7 @@ class RelationshipTargetsTest {
     void aDatastoreFaultReadingTheTargetIsNotReportedAsABadTarget() {
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
-        MonitoringProgramme document = programmeUtilising("morley");
+        ResearchActivity document = activityUtilising("morley");
         given(documentIdentifierService.getBaseUri()).willReturn(BASE_URI);
         given(documentBundleReader.readBundle("cosmos")).willReturn(null); // a create: nothing stored yet
         given(documentBundleReader.readBundle("morley")).willThrow(new IOException("pack file corrupt"));
@@ -404,7 +404,7 @@ class RelationshipTargetsTest {
         // a link document to a hidden record cannot reveal anything about it.
         //Given
         CatalogueUser user = new CatalogueUser("test", "test@example.com");
-        MonitoringProgramme document = programmeUtilising("link-to-morley");
+        ResearchActivity document = activityUtilising("link-to-morley");
         given(documentIdentifierService.getBaseUri()).willReturn(BASE_URI);
         given(documentBundleReader.readBundle("cosmos")).willReturn(null); // a create: nothing stored yet
         // Its own type is normally empty, but the API will store one: even a link document claiming

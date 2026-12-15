@@ -88,7 +88,7 @@ class MonitoringFacilityTest {
             .thenReturn(List.of(Link.builder().href("https://example.com/activity/1").build()));
 
         when(jenaService.inverseRelationships(uri, "https://digital.ceh.ac.uk/ontology/doo/utilises"))
-            .thenReturn(List.of(published("https://example.com/programme/1", "monitoringProgramme")));
+            .thenReturn(List.of(published("https://example.com/researchActivity/1", "researchActivity")));
         when(jenaService.relationships(uri, "http://purl.org/dc/terms/replaces"))
             .thenReturn(List.of(Link.builder().href("https://example.com/old-facility/1").build()));
 
@@ -123,10 +123,10 @@ class MonitoringFacilityTest {
     }
 
     @Test
-    @DisplayName("lists only published programmes as utilising it, in the page and the JSON")
-    void keepsOnlyPublishedProgrammes() throws Exception {
+    @DisplayName("lists only published research activities as utilising it, in the page and the JSON")
+    void keepsOnlyPublishedResearchActivities() throws Exception {
         // dri-one #506: datasets could link with doo:utilises ("Produced at") for a while; such
-        // a link left in the store is not a programme using the facility
+        // a link left in the store is not a research activity using the facility
         //given
         val facility = new MonitoringFacility();
         String uri = "https://example.com/facility/test";
@@ -136,9 +136,9 @@ class MonitoringFacilityTest {
 
         when(jenaService.inverseRelationships(uri, "https://digital.ceh.ac.uk/ontology/doo/utilises"))
             .thenReturn(List.of(
-                published("https://example.com/researchActivity/1", "researchActivity"),
+                published("https://example.com/ra/1", "researchActivity"),
                 published("https://example.com/dataset/1", "dataset"),
-                Link.builder().href("https://example.com/programme/pending").associationType("monitoringProgramme")
+                Link.builder().href("https://example.com/ra/pending").associationType("researchActivity")
                     .publicationStatus("pending").build()
             ));
 
@@ -146,10 +146,10 @@ class MonitoringFacilityTest {
         facility.populateFromJenaService(jenaService);
 
         //then
-        assertThat(hrefs(facility.getRelUtilisedBy()), equalTo(List.of("https://example.com/programme/1")));
+        assertThat(hrefs(facility.getRelUtilisedBy()), equalTo(List.of("https://example.com/ra/1")));
         val json = JsonMapper.builder().build().writeValueAsString(facility);
         assertThat(json.contains("https://example.com/dataset/1"), equalTo(false));
-        assertThat(json.contains("https://example.com/programme/pending"), equalTo(false));
+        assertThat(json.contains("https://example.com/ra/pending"), equalTo(false));
     }
 
     private static Link published(String href, String type) {

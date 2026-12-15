@@ -441,7 +441,7 @@ public class GeminiDocumentTest {
     @Test
     @DisplayName("a dataset does not look up doo:utilises links (dri-one #506)")
     void populateFromJenaServiceIgnoresUtilises() {
-        // doo:utilises links a programme to a facility or network; datasets were offered it as
+        // doo:utilises links a research activity to a facility or network; datasets were offered it as
         // "Produced at" but it is the wrong predicate, so their pages and JSON must not show one
         //given
         val document = new GeminiDocument();

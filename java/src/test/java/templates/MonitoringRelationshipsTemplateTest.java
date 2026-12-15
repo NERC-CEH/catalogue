@@ -68,13 +68,13 @@ class MonitoringRelationshipsTemplateTest {
         );
     }
 
-    /** A Jena lookup in which a programme, a dataset and a draft programme all utilise {@code uri}. */
+    /** A Jena lookup in which a researchactivity, a dataset and a draft researchactivity all utilise {@code uri}. */
     private static JenaLookupService utilisedBy(String uri) {
         val jena = mock(JenaLookupService.class);
         when(jena.inverseRelationships(uri, UTILISES)).thenReturn(List.of(
-            link("https://example.com/id/resarchactivity", "COSMOS-UK", "researchActivity", "published"),
+            link("https://example.com/id/researchactivity", "COSMOS-UK", "researchActivity", "published"),
             link("https://example.com/id/dataset", "Soil moisture data", "dataset", "published"),
-            link("https://example.com/id/draft", "Unreleased programme", "monitoringProgramme", "draft")
+            link("https://example.com/id/draft", "Unreleased research activity", "researchActivity", "draft")
         ));
         return jena;
     }
@@ -92,7 +92,7 @@ class MonitoringRelationshipsTemplateTest {
     }
 
     @Test
-    @DisplayName("a facility lists the published programmes using it, and no datasets (dri-one #506)")
+    @DisplayName("a facility lists the published research activities using it, and no datasets (dri-one #506)")
     void facility() {
         //given
         val facility = new MonitoringFacility();
@@ -104,15 +104,15 @@ class MonitoringRelationshipsTemplateTest {
         val actual = render("_facilityRelationships.ftlh", facility);
 
         //then
-        assertThat(section(actual, "Used by")).contains("COSMOS-UK programme");
+        assertThat(section(actual, "Used by")).contains("COSMOS-UK");
         assertThat(actual)
             .doesNotContain("Soil moisture data")
             .doesNotContain("Data produced")
-            .doesNotContain("Unreleased programme");
+            .doesNotContain("Unreleased research activity");
     }
 
     @Test
-    @DisplayName("a network lists the published programmes using it, and no datasets (dri-one #506)")
+    @DisplayName("a network lists the published research activities using it, and no datasets (dri-one #506)")
     void network() {
         //given
         val network = new MonitoringNetwork();
@@ -124,11 +124,11 @@ class MonitoringRelationshipsTemplateTest {
         val actual = render("_networkRelationships.ftlh", network);
 
         //then
-        assertThat(section(actual, "Used by")).contains("COSMOS-UK programme");
+        assertThat(section(actual, "Used by")).contains("COSMOS-UK");
         assertThat(actual)
             .doesNotContain("Soil moisture data")
             .doesNotContain("Data produced")
-            .doesNotContain("Unreleased programme");
+            .doesNotContain("Unreleased research activity");
     }
 
     @Test

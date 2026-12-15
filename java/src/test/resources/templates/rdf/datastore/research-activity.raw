@@ -1,9 +1,9 @@
 {
   "id": "43414cbf-03ab-4f5a-a581-b01ce145d312",
   "uri": "http://localhost:8080/id/43414cbf-03ab-4f5a-a581-b01ce145d312",
-  "type": "monitoringProgramme",
-  "title": "Test programme name",
-  "description": "Test programme description",
+  "type": "researchActivity",
+  "title": "Test research activity name",
+  "description": "Test research activity description",
   "metadataDate": "2025-02-05T10:21:49.361880949",
   "resourceIdentifiers": [
     {
@@ -50,7 +50,7 @@
   "alternateTitles": [
     "Test alternative programme name"
   ],
-  "objectives": "Test programme objectives",
+  "objectives": "Test research activityobjectives",
   "operationalStatus": "Inactive",
   "boundingBox": {
     "westBoundLongitude": -8.648,
@@ -115,13 +115,13 @@
   ],
   "linksData": [
     {
-      "description": "Test programme  links to data description",
+      "description": "Test research activity links to data description",
       "url": "https://testurl.ac.uk"
     }
   ],
   "linksOther": [
     {
-      "description": "Test programme  other links",
+      "description": "Test research activity other links",
       "url": "https://test.ac.uk"
     }
   ]

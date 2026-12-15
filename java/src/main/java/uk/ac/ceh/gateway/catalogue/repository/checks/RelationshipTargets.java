@@ -22,7 +22,7 @@ import java.util.stream.Collectors;
 
 /**
  * Rejects a save that adds a relationship to a kind of record that relationship cannot point
- * at, e.g. a programme's {@code doo:utilises} link to anything but a monitoring facility or
+ * at, e.g. a research activity's {@code doo:utilises} link to anything but a monitoring facility or
  * network. {@link RelationshipRules} holds the rules, and the editor's record picker only
  * offers what they allow, but the API and hand-edited JSON bypass the picker (dri-one #404,
  * #439). A relationship with no rule is open and never checked.

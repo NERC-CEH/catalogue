@@ -18,7 +18,7 @@ describe('GeminiEditorView', function () {
   }
 
   it('does not offer doo:utilises', () => {
-    // dri-one #506: doo:utilises links a programme to the facilities it runs
+    // dri-one #506: doo:utilises links a research activity to the facilities it runs
     // at, and is the wrong predicate for where a dataset was produced
     expect(relationshipOptions()).not.toContain('https://digital.ceh.ac.uk/ontology/doo/utilises')
   })

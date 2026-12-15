@@ -1674,7 +1674,7 @@ public class RdfTurtleTest {
             @Test
             @DisplayName("doo:utilises is not exported for a dataset (dri-one #506)")
             void utilisesIsNotExported() {
-                // doo:utilises links a programme to the facilities it runs at. Datasets were
+                // doo:utilises links a research activity to the facilities it runs at. Datasets were
                 // offered it as "Produced at", but it is the wrong predicate, so a link left in
                 // the store from that time must not reach the public graph.
                 val document = dataset("utilises");
@@ -3596,19 +3596,19 @@ public class RdfTurtleTest {
         }
 
         @Test
-        @DisplayName("a programme envelope also carries a WKT polygon with the same corners")
-        void programmeEnvelopeGetsWkt() {
-            val programme = new MonitoringProgramme();
-            programme.setId("prog").setUri(BASE + "prog").setTitle("Programme");
-            programme.setBoundingBox(BoundingBox.builder()
+        @DisplayName("a research activity envelope also carries a WKT polygon with the same corners")
+        void researchActivityEnvelopeGetsWkt() {
+            val ra = new ResearchActivity();
+            ra.setId("prog").setUri(BASE + "prog").setTitle("ra");
+            ra.setBoundingBox(BoundingBox.builder()
                 .westBoundLongitude("-8.6481").eastBoundLongitude("-0.7282")
                 .southBoundLatitude("54.6343").northBoundLatitude("60.8614").build());
 
-            template("rdf/monitoring/programme.ftl", programme);
+            template("rdf/monitoring/researchActivity.ftl", ra);
 
-            val bbox = createResource(BASE + "prog_bbox");
-            assertTrue(model.contains(createResource(BASE + "prog"), createProperty(GEO + "hasBoundingBox"), bbox));
-            assertTrue(model.contains(createResource(BASE + "prog"), createProperty(GEO + "hasGeometry"), bbox));
+            val bbox = createResource(BASE + "ra_bbox");
+            assertTrue(model.contains(createResource(BASE + "ra"), createProperty(GEO + "hasBoundingBox"), bbox));
+            assertTrue(model.contains(createResource(BASE + "ra"), createProperty(GEO + "hasGeometry"), bbox));
             assertTrue(model.contains(bbox, createProperty(GEO + "asEnvelope"), createTypedLiteral(
                 "ENVELOPE(-8.6481, -0.7282, 54.6343, 60.8614)",
                 org.apache.jena.datatypes.TypeMapper.getInstance().getSafeTypeByName(GEO + "envelopeLiteral"))));

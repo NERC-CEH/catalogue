@@ -8,9 +8,9 @@ PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 PREFIX adms: <http://www.w3.org/ns/adms#>
 :43414cbf-03ab-4f5a-a581-b01ce145d312
 a doo:researchActivity ;
-dcterms:title "Test programme name" ;
+dcterms:title "Test research activity name" ;
 adms:identifier :43414cbf-03ab-4f5a-a581-b01ce145d312_id0 ;
-dcterms:description "Test programme description" ;
+dcterms:description "Test research activity description" ;
 geo:hasBoundingBox :43414cbf-03ab-4f5a-a581-b01ce145d312_bbox ;
 geo:hasGeometry :43414cbf-03ab-4f5a-a581-b01ce145d312_bbox ;
 dcterms:language <http://id.loc.gov/vocabulary/iso639-1/en>;
