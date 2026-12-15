@@ -1,4 +1,4 @@
-package uk.ac.ceh.gateway.catalogue.researchActivity;
+package uk.ac.ceh.gateway.catalogue.monitoring;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnore;
@@ -37,8 +37,8 @@ import static uk.ac.ceh.gateway.catalogue.CatalogueMediaTypes.RDF_TTL_VALUE;
 @Data
 @EqualsAndHashCode(callSuper = true)
 @ConvertUsing({
-    @Template(called="html/researchActivity/researchActivity.ftlh", whenRequestedAs= MediaType.TEXT_HTML_VALUE),
-    @Template(called="rdf/researchActivity/researchActivity.ftl", whenRequestedAs=RDF_TTL_VALUE)
+    @Template(called="html/monitoring/researchActivity.ftlh", whenRequestedAs= MediaType.TEXT_HTML_VALUE),
+    @Template(called="rdf/monitoring/researchActivity.ftl", whenRequestedAs=RDF_TTL_VALUE)
 })
 public class ResearchActivity extends AbstractMetadataDocument implements WellKnownText {
     private List<String> alternateTitles;

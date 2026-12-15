@@ -50,6 +50,7 @@ import uk.ac.ceh.gateway.catalogue.monitoring.LocationObfuscationService;
 import uk.ac.ceh.gateway.catalogue.monitoring.MonitoringActivity;
 import uk.ac.ceh.gateway.catalogue.monitoring.MonitoringFacility;
 import uk.ac.ceh.gateway.catalogue.monitoring.MonitoringNetwork;
+import uk.ac.ceh.gateway.catalogue.monitoring.ResearchActivity;
 import uk.ac.ceh.gateway.catalogue.modelnerc.NercModel;
 import uk.ac.ceh.gateway.catalogue.modelnerc.NercModelUse;
 import uk.ac.ceh.gateway.catalogue.ukems.UkemsDocument;
@@ -59,7 +60,6 @@ import uk.ac.ceh.gateway.catalogue.quality.MultiDocumentTypeMetadataQualityServi
 import uk.ac.ceh.gateway.catalogue.quality.Results;
 import uk.ac.ceh.gateway.catalogue.repository.CachedDataRepository;
 import uk.ac.ceh.gateway.catalogue.repository.DocumentRepository;
-import uk.ac.ceh.gateway.catalogue.researchActivity.ResearchActivity;
 import uk.ac.ceh.gateway.catalogue.sa.SampleArchive;
 import uk.ac.ceh.gateway.catalogue.serviceagreement.GitRepoServiceAgreementService;
 import uk.ac.ceh.gateway.catalogue.templateHelpers.CodeLookupService;

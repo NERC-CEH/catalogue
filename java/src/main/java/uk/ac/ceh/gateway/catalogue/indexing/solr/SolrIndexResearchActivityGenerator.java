@@ -5,7 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import uk.ac.ceh.gateway.catalogue.gemini.Keyword;
 import uk.ac.ceh.gateway.catalogue.indexing.IndexGenerator;
 import uk.ac.ceh.gateway.catalogue.model.ResponsibleParty;
-import uk.ac.ceh.gateway.catalogue.researchActivity.ResearchActivity;
+import uk.ac.ceh.gateway.catalogue.monitoring.ResearchActivity;
 
 import java.util.stream.Stream;
 import java.util.stream.Collectors;

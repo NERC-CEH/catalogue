@@ -20,7 +20,7 @@ import uk.ac.ceh.gateway.catalogue.model.Relationship;
 import uk.ac.ceh.gateway.catalogue.model.RelationshipTargetCheckException;
 import uk.ac.ceh.gateway.catalogue.monitoring.MonitoringFacility;
 import uk.ac.ceh.gateway.catalogue.monitoring.MonitoringNetwork;
-import uk.ac.ceh.gateway.catalogue.researchActivity.ResearchActivity;
+import uk.ac.ceh.gateway.catalogue.monitoring.ResearchActivity;
 import uk.ac.ceh.gateway.catalogue.permission.PermissionService;
 
 import java.io.IOException;
