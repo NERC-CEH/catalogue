@@ -15,9 +15,15 @@
           <hgroup>
             <#if title?? && title?has_content>
               <h1 class="my-4">
+                
                 <div class="fs-5">
-                  ${codes.lookup('activityType', activityType.value, 'value')!'Research activity'}
+                  <#if activityType??>
+                    ${codes.lookup('activityType', activityType.value, 'value')!'Research activity'}
+                  <#else>
+                    Research activity
+                  </#if>
                 </div>
+                
                 <div>
                   <#if (metadata.state == 'draft' || metadata.state == 'pending') >
                     <div class="fs-6 badge bg-danger">${codes.lookup('publication.state', metadata.state)?upper_case!''}</div>

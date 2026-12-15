@@ -531,7 +531,7 @@ class DocumentControllerTest extends AbstractMvcTest {
             Arguments.of(new CodeDocument(), CODE_JSON_VALUE),
             Arguments.of(new DataType(), DATA_TYPE_JSON_VALUE),
             Arguments.of(new InfrastructureRecord(), INFRASTRUCTURERECORD_JSON_VALUE),
-            Arguments.of(new ResearchActivity(), RESEARCHACTIVITY_JSON_VALUE),
+            Arguments.of(new ResearchActivity(), RESEARCH_ACTIVITY_JSON_VALUE),
             Arguments.of(new MonitoringActivity(), MONITORING_ACTIVITY_JSON_VALUE),
             Arguments.of(new MonitoringFacility(), MONITORING_FACILITY_JSON_VALUE),
             Arguments.of(new MonitoringNetwork(), MONITORING_NETWORK_JSON_VALUE),

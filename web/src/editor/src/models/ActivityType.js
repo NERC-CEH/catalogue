@@ -7,11 +7,14 @@ export default Backbone.Model.extend({
   },
 
   uris: {
-    environmentalMonitoring: 'http://1',
-    experimentalResearch: 'http://2',
-    instrumentedNetwork: 'http://3',
-    modelling: 'http://4',
-    periodicSurvey: 'http://5'
+    citizenScience : 'http://1',
+    earthObservation : 'http://2',
+    environmentalMonitoring : 'http://3',
+    experimentalResearch : 'http://4',
+    instrumentedNetwork : 'http://5',
+    instrumentedSite : 'http://6',
+    modelling : 'http://7',
+    periodicSurvey : 'http://8'
   },
 
   initialize () {
