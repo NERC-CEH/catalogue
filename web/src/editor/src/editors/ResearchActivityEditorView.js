@@ -355,7 +355,7 @@ export default EditorView.extend({
             { value: 'https://digital.ceh.ac.uk/ontology/doo/utilises', label: 'Uses', description: 'Facilities or networks used by this activity' },
             { value: 'http://purl.org/dc/terms/hasPart', label: 'Has part', description: '`Child` research activities' },
             { value: 'http://purl.org/dc/terms/relation', label: 'Related to' },
-            { value: 'http://purl.org/dc/terms/replaces', label: 'Supersedes'}
+            { value: 'http://purl.org/dc/terms/replaces', label: 'Supersedes' }
           ],
           helpText: `
 <p>Links to other records</p>

@@ -7,7 +7,7 @@ PREFIX sosa: <http://www.w3.org/ns/sosa/>
 PREFIX geo: <http://www.opengis.net/ont/geosparql#>
 PREFIX adms: <http://www.w3.org/ns/adms#>
 :43414cbf-03ab-4f5a-a581-b01ce145d312
-a doo:researchActivity ;
+a doo:ResearchActivity ;
 dcterms:title "Test research activity name" ;
 adms:identifier :43414cbf-03ab-4f5a-a581-b01ce145d312_id0 ;
 dcterms:description "Test research activity description" ;
