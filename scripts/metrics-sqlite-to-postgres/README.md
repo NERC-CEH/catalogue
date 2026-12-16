@@ -1,5 +1,9 @@
 # Metrics migration: SQLite to PostgreSQL
 
+> **Superseded.** This migration has already been run in every environment. It writes and matches on
+> `counted_from`/`counted_until`, which `scripts/patch-postgres-to-daily-record/` replaces with `counted_on`,
+> so it cannot be run after that patch. Kept for reference only.
+
 One-off migration of the legacy SQLite metrics (`views`, `downloads`) into the PostgreSQL
 `metrics.documents` and `metrics.metric_counts` tables.
 

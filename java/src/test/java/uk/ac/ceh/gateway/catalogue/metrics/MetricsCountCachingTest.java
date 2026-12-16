@@ -108,7 +108,8 @@ class MetricsCountCachingTest {
 
     /**
      * Inserting a second row behind the cache's back and still seeing the first total is what proves the
-     * database was not consulted again — no mocking of the JDBC layer required.
+     * database was not consulted again — no mocking of the JDBC layer required. The second row goes on
+     * the next day because the table holds one row per document, metric type and day.
      */
     @Test
     void repeatedViewCountsAreServedFromCacheRatherThanTheDatabase() {
@@ -116,8 +117,8 @@ class MetricsCountCachingTest {
         insert("view", TEST_DOCUMENT, 1);
         assertThat(service.totalViews(TEST_DOCUMENT), equalTo(1));
 
-        //when more views land in the database directly
-        insert("view", TEST_DOCUMENT, 40);
+        //when more views land in the database directly, on a later day
+        insert("view", TEST_DOCUMENT, 40, 1);
 
         //then the cached total is served, unchanged
         assertThat(service.totalViews(TEST_DOCUMENT), equalTo(1));
@@ -129,8 +130,8 @@ class MetricsCountCachingTest {
         insert("download", TEST_DOCUMENT, 2);
         assertThat(service.totalDownloads(TEST_DOCUMENT), equalTo(2));
 
-        //when
-        insert("download", TEST_DOCUMENT, 40);
+        //when more downloads land in the database directly, on a later day
+        insert("download", TEST_DOCUMENT, 40, 1);
 
         //then
         assertThat(service.totalDownloads(TEST_DOCUMENT), equalTo(2));
@@ -181,10 +182,16 @@ class MetricsCountCachingTest {
     }
 
     private void insert(String metricType, String document, int amount) {
+        insert(metricType, document, amount, 0);
+    }
+
+    /** One daily row, {@code dayOffset} days after {@link #FROM}; each (document, type, day) may appear once. */
+    private void insert(String metricType, String document, int amount, int dayOffset) {
         val id = UUID.fromString(document);
+        val day = FROM.plusDays(dayOffset);
         jdbc.update("INSERT INTO metrics.documents (document_id, doc_title, record_type) VALUES (?, 'title', 'dataset') ON CONFLICT DO NOTHING", id);
-        jdbc.update("INSERT INTO metrics.metric_counts (document_id, metric_type, counted_from, counted_until, amount) VALUES (?, ?, ?, ?, ?)",
-            id, metricType, FROM, FROM.plusDays(1), amount);
+        jdbc.update("INSERT INTO metrics.metric_counts (document_id, metric_type, counted_on, amount) VALUES (?, ?, ?, ?)",
+            id, metricType, day, amount);
     }
 
     private static String envOr(String name, String fallback) {
