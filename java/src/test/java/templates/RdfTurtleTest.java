@@ -320,7 +320,7 @@ public class RdfTurtleTest {
                 .setId("5566")
                 .setUri("https://example.com/id/5566")
                 .setTitle("Rainfall");
-            combinedTemplate("rdf/researchActivity/unprefixed/researchActivity.ftl", researchActivity);
+            combinedTemplate("rdf/monitoring/unprefixed/researchActivity.ftl", researchActivity);
             assertTrue(model.contains(
                 createStatement(
                     createResource("https://example.com/id/5566"),
@@ -3599,7 +3599,7 @@ public class RdfTurtleTest {
         @DisplayName("a research activity envelope also carries a WKT polygon with the same corners")
         void researchActivityEnvelopeGetsWkt() {
             val ra = new ResearchActivity();
-            ra.setId("prog").setUri(BASE + "prog").setTitle("ra");
+            ra.setId("ra").setUri(BASE + "ra").setTitle("ra");
             ra.setBoundingBox(BoundingBox.builder()
                 .westBoundLongitude("-8.6481").eastBoundLongitude("-0.7282")
                 .southBoundLatitude("54.6343").northBoundLatitude("60.8614").build());

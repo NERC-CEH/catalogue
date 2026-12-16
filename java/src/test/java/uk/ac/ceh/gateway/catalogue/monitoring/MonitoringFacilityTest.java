@@ -88,7 +88,7 @@ class MonitoringFacilityTest {
             .thenReturn(List.of(Link.builder().href("https://example.com/activity/1").build()));
 
         when(jenaService.inverseRelationships(uri, "https://digital.ceh.ac.uk/ontology/doo/utilises"))
-            .thenReturn(List.of(published("https://example.com/researchActivity/1", "researchActivity")));
+            .thenReturn(List.of(published("https://example.com/ra/1", "researchActivity")));
         when(jenaService.relationships(uri, "http://purl.org/dc/terms/replaces"))
             .thenReturn(List.of(Link.builder().href("https://example.com/old-facility/1").build()));
 
