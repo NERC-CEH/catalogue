@@ -1,7 +1,7 @@
 import _ from 'underscore'
 import Backbone from 'backbone'
 import {
-  AuthorView, CategoryView, EndUserLicenceView,
+  AuthorView, ServiceAgreementContactView, CategoryView, EndUserLicenceView,
   FileGroupView, FileView, FundingView, KeywordThemeView, KeywordVocabularyView,
   ParentView,
   PredefinedParentView, RightsHolderView,
@@ -152,6 +152,22 @@ export default EditorView.extend({
           model: this.model,
           className: 'component component--subquestion component--subquestion-end',
           modelAttribute: 'titleAcronymExplanation'
+        }),
+
+        new TextOnlyView({
+          model: this.model,
+          label: 'Correspondence/contact details',
+          text: `<p>For individuals, enter given name and family name. If the author is an institution, enter the name in the 'display name' field.</p>
+                 <p>All Correspondence / contact details will be published in a public data catalogue and held in EIDC systems.</p>`,
+          required: true
+        }),
+
+        new ParentView({
+          model: this.model,
+          ModelType: Author,
+          modelAttribute: 'contacts',
+          ObjectInputView: ServiceAgreementContactView,
+          multiline: true
         }),
 
         new TextOnlyView({

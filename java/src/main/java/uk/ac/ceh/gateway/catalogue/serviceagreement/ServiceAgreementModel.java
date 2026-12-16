@@ -34,6 +34,8 @@ public class ServiceAgreementModel extends RepresentationModel<ServiceAgreementM
 
     private List<ResponsibleParty> authors;
 
+    private List<ResponsibleParty> contacts;
+
     private List<Funding> funding;
 
     private Keyword dataCategory;
@@ -72,6 +74,7 @@ public class ServiceAgreementModel extends RepresentationModel<ServiceAgreementM
         this.eidcName = serviceAgreement.getEidcName();
         this.eidcContactDetails = serviceAgreement.getEidcContactDetails();
         this.authors = serviceAgreement.getAuthors();
+        this.contacts = serviceAgreement.getContacts();
         this.otherPoliciesOrLegislation = serviceAgreement.getOtherPoliciesOrLegislation();
         this.funding = serviceAgreement.getFunding();
         this.fileNumber = serviceAgreement.getFileNumber();

@@ -195,6 +195,17 @@
                       </div>
                   </div>
               </#if>
+
+              <div class="contacts mt-4">
+                  <h3>Correspondence/contact details</h3>
+                  <p>TEST INFO</p>
+
+                  <#if contacts?has_content && contacts?size gt 0 >
+                      <@displayContacts/>
+                  <#else>
+                  <div class="text-danger">NO CORRESPONDING CONTACTS LISTED</div>
+                  </#if>
+              </div>
               <div class="authors mt-4">
                   <h3>Authors</h3>
                   <p>This information will be used in discovery metadata for this dataset (the catalogue record).  <a href="https://eidc.ac.uk/policies/retentionPersonalData">See our policy on retention and use of personal data</a>.</p>
@@ -352,6 +363,53 @@
         </div>
     </div>
     </#if>
+</#macro>
+
+<#macro displayContacts>
+    <#list contacts>
+        <ul>
+            <li>For individuals, enter given name and family name. If the author is an institution, enter the name in the 'display name' field.
+            <li>All Correspondence / contact details will be published in a public data catalogue and held in EIDC systems.</li>
+        </ul>
+        <div class="tbl tbl--collapse tbl--contacts">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th>Affiliation</th>
+                        <th>Email address</th>
+                        <th>ORCiD</th>
+                    </tr>
+                </thead>
+                <tbody>
+                <#items as contact>
+                    <tr>
+                        <td><#if contact.fullName?has_content >${contact.fullName}<#else><span class="text-danger">missing or incomplete</span></#if></td>
+                        <td>
+                          <#if contact.organisationName?has_content >
+                            ${contact.organisationName}
+                            <#if contact.organisationIdentifier?has_content >
+                              <span title="Organisation has a valid RoR (${contact.organisationIdentifier})" class="fa-solid fa-xs fa-circle-check text-success"></span>
+                            </#if>
+                          <#else>
+                            <span class="text-danger">missing</span>
+                          </#if>
+                          </td>
+                        <td><#if contact.email?has_content>${contact.email}<#else><span class="text-danger">missing</span></#if></td>
+                        <td>
+                          <#if contact.nameIdentifier?has_content>
+                              <#if contact.nameIdentifier?matches("^http(|s)://orcid.org/\\d{4}-\\d{4}-\\d{4}-\\d{3}(X|\\d)$")><i class="fa-brands fa-fw fa-orcid" aria-label="ORCiD" role="img"></i></#if>
+                              ${contact.nameIdentifier}
+                          <#else>
+                            <small class="text-muted">Not provided</small>
+                          </#if>
+                        </td>
+                    </tr>
+                </#items>
+                </tbody>
+            </table>
+        </div>
+    </#list>
 </#macro>
 
 <#macro displayAuthors>

@@ -32,6 +32,8 @@ public class ServiceAgreement extends AbstractMetadataDocument {
 
     private List<ResponsibleParty> authors;
 
+    private List<ResponsibleParty> contacts;
+
     private List<Funding> funding;
 
     private Keyword dataCategory;
