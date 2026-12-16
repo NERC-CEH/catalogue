@@ -14,7 +14,7 @@ dcterms:description "Test research activity description" ;
 geo:hasBoundingBox :43414cbf-03ab-4f5a-a581-b01ce145d312_bbox ;
 geo:hasGeometry :43414cbf-03ab-4f5a-a581-b01ce145d312_bbox ;
 dcterms:language <http://id.loc.gov/vocabulary/iso639-1/en>;
-doo:hasPart <https://catalogue.ceh.ac.uk/id/000000005>;
+dcterms:hasPart <https://catalogue.ceh.ac.uk/id/000000005>;
 dcterms:relation <https://catalogue.ceh.ac.uk/id/000000001>, <https://catalogue.ceh.ac.uk/id/000000002>;
 dcterms:replaces <https://catalogue.ceh.ac.uk/id/000000003>;
 doo:utilises <https://catalogue.ceh.ac.uk/id/000000004>;

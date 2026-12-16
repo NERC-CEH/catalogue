@@ -351,11 +351,11 @@ export default EditorView.extend({
           ObjectInputView: RelationshipView,
           multiline: true,
           options: [
-            { value: 'http://purl.org/cerif/frapo/hasOutput', label: 'Has output' },
-            { value: 'https://digital.ceh.ac.uk/ontology/doo/utilises', label: 'Uses (facility or network)' },
-            { value: 'http://purl.org/dc/terms/hasPart', label: 'Has part' },
+            { value: 'http://purl.org/cerif/frapo/hasOutput', label: 'Has output', description: 'A dataset, model or other digital output that this activity generated' },
+            { value: 'https://digital.ceh.ac.uk/ontology/doo/utilises', label: 'Uses', description: 'Facilities or networks used by this activity' },
+            { value: 'http://purl.org/dc/terms/hasPart', label: 'Has part', description: '`Child` research activities' },
             { value: 'http://purl.org/dc/terms/relation', label: 'Related to' },
-            { value: 'http://purl.org/dc/terms/replaces', label: 'Supersedes' }
+            { value: 'http://purl.org/dc/terms/replaces', label: 'Supersedes'}
           ],
           helpText: `
 <p>Links to other records</p>
