@@ -28,7 +28,7 @@ public interface MetricsService {
     int DEFAULT_REPORT_LIMIT = 100;
 
     /** Most rows the report will ever return, whatever the caller asks for. */
-    int MAX_REPORT_LIMIT = 1000;
+    int MAX_REPORT_LIMIT = 5000;
 
     /** The report's row limit for a requested {@code noOfRecords}: the default if absent or negative, capped at {@link #MAX_REPORT_LIMIT}. */
     static int reportLimit(@Nullable Integer noOfRecords) {

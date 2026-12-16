@@ -959,7 +959,7 @@ class JDBCMetricsServiceTest {
         jdbc.execute("""
             WITH d AS (
                 INSERT INTO metrics.documents (document_id, doc_title, record_type)
-                SELECT gen_random_uuid(), 'bulk', 'dataset' FROM generate_series(1, 1001)
+                SELECT gen_random_uuid(), 'bulk', 'dataset' FROM generate_series(1, 5001)
                 RETURNING document_id
             )
             INSERT INTO metrics.metric_counts (document_id, metric_type, counted_on, amount)
