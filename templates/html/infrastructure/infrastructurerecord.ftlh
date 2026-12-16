@@ -1,6 +1,5 @@
 <#import "../skeleton.ftlh" as skeleton>
 <#import "../blocks.ftlh" as b>
-<#import "../adminToolbar.ftlh" as a>
 
 <#assign rel_all=jena.allRelatedRecords(uri) >
 
@@ -8,7 +7,7 @@
   <div id="metadata" class="metadata">
     <section class="section section-grey">
       <div class="container">
-        <@a.displayAdminToolbar />
+        <#include "_admin.ftlh">
 
         <#if title?? && title?has_content>
           <div id="pageTitle">
