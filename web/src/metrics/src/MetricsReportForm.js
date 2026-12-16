@@ -1,6 +1,6 @@
 import Backbone from 'backbone'
 
-export const DEFAULT_MAX_RECORDS = 1000
+export const DEFAULT_MAX_RECORDS = 5000
 
 // The same rules and messages as MetricsReportCriteria.java, so an error looks the same whichever catches it
 export const DOC_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
