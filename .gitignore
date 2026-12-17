@@ -13,6 +13,8 @@ target
 java/out
 java/bin
 /upload/
+# Left by the old SQLite metrics store; kept so stale local
+# copies aren't committed. Safe to delete once everyone has removed ./metrics-db.
 /metrics-db/
 /static/
 

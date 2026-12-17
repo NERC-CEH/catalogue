@@ -102,7 +102,6 @@ services:
       - datastore:/var/ceh-catalogue/datastore
       - jena-data:/var/ceh-catalogue/jena
       - gradle-cache:/home/gradle/.gradle
-      - metrics-db:/var/ceh-catalogue/metrics-db
       # The same fixture shares Hubbub lists (see the hubbub service), read by the data preview
       - ./fixtures/upload/eidchub:/var/ceh-catalogue/data-package:ro
       - ./fixtures/upload/supporting-documents:/var/ceh-catalogue/supporting-documents:ro
@@ -191,5 +190,4 @@ volumes:
   datastore:
   jena-data:
   gradle-cache:
-  metrics-db:
   catalogue-db-data:
