@@ -118,7 +118,7 @@ class MetricsTemplateTest {
 
     /**
      * The counts were previously read twice each - once to test for null, once to assign - doubling the
-     * queries against a SQLite database on a network share for no benefit.
+     * queries against the metrics database for no benefit.
      */
     @Test
     void queriesEachCountOnlyOncePerRender() {

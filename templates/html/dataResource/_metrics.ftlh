@@ -10,7 +10,7 @@
 >
 
   <#-- One call each: the previous form called both methods twice (once to test, once to assign),
-       doubling the queries against a SQLite database on a network share. An unavailable count is
+       doubling the queries against the metrics database. An unavailable count is
        null, so it falls back to the 0 assigned above and the usage block below is simply omitted. -->
   <#if metrics??>
     <#assign

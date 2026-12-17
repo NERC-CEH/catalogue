@@ -23,7 +23,6 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import uk.ac.ceh.gateway.catalogue.CatalogueWebTest;
 import uk.ac.ceh.gateway.catalogue.metrics.JDBCMetricsService;
 import uk.ac.ceh.gateway.catalogue.metrics.MetricsService;
-import uk.ac.ceh.gateway.catalogue.metrics.SqliteMetricsService;
 
 import javax.sql.DataSource;
 import java.sql.Connection;
@@ -35,11 +34,11 @@ import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * The EIDC production context with {@code metrics.database.engine=postgres}.
+ * The EIDC production context against a real PostgreSQL metrics database.
  *
- * <p>{@link EidcApplicationContextTest} gets {@link SqliteMetricsService} through {@code matchIfMissing},
- * and {@link MetricsDatabaseConfigPostgresTest} loads only the datasource config. This is the one test
- * that builds the postgres {@code @ConditionalOnProperty} wiring, the {@code @Value} injection, Flyway's
+ * <p>{@link EidcApplicationContextTest} points the metrics pool at an unreachable database, and
+ * {@link MetricsDatabaseConfigPostgresTest} loads only the datasource config. This is the one test
+ * that builds the metrics wiring, the {@code @Value} injection, Flyway's
  * {@code classpath:db/metrics} lookup and the {@code @Cacheable} proxy together in a real Spring
  * context, then migrates and reads through them.</p>
  *
@@ -48,7 +47,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
  */
 @ActiveProfiles({"auth-crowd", "upload-hubbub", "server-eidc", "search-basic", "service-agreement", "metrics"})
 @CatalogueWebTest
-@DisplayName("EIDC production context, postgres metrics engine")
+@DisplayName("EIDC production context, PostgreSQL metrics database")
 class EidcPostgresMetricsContextTest {
     private static final String IMAGE = "postgres:18.7-alpine";
     private static final String TEST_DOCUMENT = "123e4567-e89b-12d3-a456-426614174000";
@@ -94,18 +93,16 @@ class EidcPostgresMetricsContextTest {
 
     /** Through the real CATALOGUE_DATASOURCE_* placeholders, as a deployment would set them. */
     @DynamicPropertySource
-    static void postgresEngine(DynamicPropertyRegistry registry) {
-        registry.add("metrics.database.engine", () -> "postgres");
+    static void postgresDatabase(DynamicPropertyRegistry registry) {
         registry.add("CATALOGUE_DATASOURCE_URL", () -> url);
         registry.add("CATALOGUE_DATASOURCE_USERNAME", () -> username);
         registry.add("CATALOGUE_DATASOURCE_PASSWORD", () -> password);
     }
 
     @Test
-    @DisplayName("The postgres engine builds JDBCMetricsService, not SqliteMetricsService")
+    @DisplayName("The metrics profile builds JDBCMetricsService on a Hikari pool")
     void postgresServiceIsSelected() {
         assertThat(AopUtils.getTargetClass(metricsService), is(equalTo(JDBCMetricsService.class)));
-        assertThat(applicationContext.getBeanNamesForType(SqliteMetricsService.class), is(emptyArray()));
         assertThat(dataSource, instanceOf(HikariDataSource.class));
         assertThat(((HikariDataSource) dataSource).getJdbcUrl(), is(url));
     }

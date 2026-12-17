@@ -102,8 +102,6 @@ services:
       - datastore:/var/ceh-catalogue/datastore
       - jena-data:/var/ceh-catalogue/jena
       - gradle-cache:/home/gradle/.gradle
-      # The SQLite metrics file (rollback engine only), unrelated to catalogue-db
-      - metrics-db:/var/ceh-catalogue/metrics-db
       # The same fixture shares Hubbub lists (see the hubbub service), read by the data preview
       - ./fixtures/upload/eidchub:/var/ceh-catalogue/data-package:ro
       - ./fixtures/upload/supporting-documents:/var/ceh-catalogue/supporting-documents:ro
@@ -128,11 +126,6 @@ services:
       CATALOGUE_DATA_PREVIEW_ENABLED: ${DATA_PREVIEW_ENABLED:-false}
       CATALOGUE_DATA_PREVIEW_DATA_LOCATION: /var/ceh-catalogue/data-package
       CATALOGUE_DATA_PREVIEW_SUPPORTING_DOCUMENTS_LOCATION: /var/ceh-catalogue/supporting-documents
-      # Metrics engine, sqlite by default. For postgres, also start the catalogue-db profile:
-      #   METRICS_DATABASE_ENGINE=postgres docker compose --profile postgres up --build
-      # The CATALOGUE_DATASOURCE_* values are only read by the postgres engine. The URL has no
-      # default in application-metrics.properties, so it must be set here.
-      METRICS_DATABASE_ENGINE: ${METRICS_DATABASE_ENGINE:-sqlite}
       CATALOGUE_DATASOURCE_URL: jdbc:postgresql://catalogue-db:5432/catalogue
       CATALOGUE_DATASOURCE_USERNAME: *catalogue_db_user
       CATALOGUE_DATASOURCE_PASSWORD: *catalogue_db_password
@@ -150,7 +143,7 @@ services:
       HUBBUB_TOKEN: local-dev-token
       FUSEKI_SPARQL_ENDPOINT: http://fuseki:3030/ds/sparql
       FUSEKI_DATASET_URL: http://fuseki:3030/ds
-      SPRING_PROFILES_ACTIVE: development,server-eidc,search-basic,service-agreement,${UPLOAD_PROFILE:-upload-simple},metrics
+      SPRING_PROFILES_ACTIVE: development,server-eidc,search-basic,service-agreement,${UPLOAD_PROFILE:-upload-simple}
     env_file:
       - path: secrets.env
         required: false
@@ -164,10 +157,7 @@ services:
         condition: service_started
       catalogue-db:
         condition: service_healthy
-        # required: false -- catalogue-db only runs under the "postgres" profile. Without it, a plain
-        # `docker compose up` (sqlite engine) would fail because the dependency is not enabled; with
-        # it, compose waits for catalogue-db to be healthy when the profile is on and skips it when off.
-        # Needs Docker Compose 2.20 or later.
+        # required: false -- catalogue-db only runs under the "postgres" profile, and spring "metrics" profile is required to enable metrics to access the database.
         required: false
     develop:
       watch:
@@ -200,5 +190,4 @@ volumes:
   datastore:
   jena-data:
   gradle-cache:
-  metrics-db:
   catalogue-db-data:

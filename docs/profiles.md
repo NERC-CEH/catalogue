@@ -33,8 +33,9 @@ Enables Online Service Agreements functionality
 * `service-agreement`
 
 ## Metric reporting
-Creates the embedded sqlite database used to store metric data, when working locally ensure you update the
-permissions of the ./metrics-db folder created using 'chmod a+w metrics-db' to allow writing to the sqlite db.
+Records dataset views and downloads in the catalogue's PostgreSQL database (the `metrics` schema, created
+and migrated by Flyway on start-up). Locally, run `docker compose --profile postgres up` so the database
+is available; see the README for details.
 * `metrics`
 
 ## Uploads

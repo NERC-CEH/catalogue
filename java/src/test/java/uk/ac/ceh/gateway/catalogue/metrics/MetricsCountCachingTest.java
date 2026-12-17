@@ -41,7 +41,7 @@ import static uk.ac.ceh.gateway.catalogue.metrics.JDBCMetricsService.DOWNLOAD_TO
 import static uk.ac.ceh.gateway.catalogue.metrics.JDBCMetricsService.VIEW_TOTALS_CACHE;
 
 /**
- * The PostgreSQL counterpart of {@link SqliteMetricsCountCachingTest}: proves that {@link JDBCMetricsService}'s
+ * Proves that {@link JDBCMetricsService}'s
  * view and download totals are cached (they are read while a record page renders), that the two caches
  * are kept separate, and that an unavailable ({@code null}) total is never cached.
  *

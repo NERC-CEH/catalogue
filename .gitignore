@@ -13,7 +13,6 @@ target
 java/out
 java/bin
 /upload/
-/metrics-db/
 /static/
 
 # Ignore Test output

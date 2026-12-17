@@ -121,10 +121,6 @@ dependencies {
     implementation 'com.vividsolutions:jts:1.13'
     implementation 'io.micrometer:micrometer-registry-prometheus'
     implementation 'org.hibernate.validator:hibernate-validator'
-    // Retained only for the metrics.database.engine=sqlite rollback path. Drop it, together with
-    // MetricsDatabaseConfig.SqliteMetricsDatabase and metrics.database.busy-timeout-millis, once the
-    // PostgreSQL migration (#236) has been verified in production and the rollback window closes.
-    implementation 'org.xerial:sqlite-jdbc'
     implementation 'org.yaml:snakeyaml'
 
     // Driver only — no compile-time dependency on it anywhere. Version managed by the Boot BOM.

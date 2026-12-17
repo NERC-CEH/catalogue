@@ -12,10 +12,6 @@ if [ "$(id -u)" = 0 ]; then
   if [ "$(stat -c '%u' /var/ceh-catalogue/jena)" != "1000" ]; then
     chown -R gradle:gradle /var/ceh-catalogue/jena
   fi
-  # The SQLite metrics database (metrics profile, default engine) lives on the metrics-db named volume.
-  if [ "$(stat -c '%u' /var/ceh-catalogue/metrics-db)" != "1000" ]; then
-    chown -R gradle:gradle /var/ceh-catalogue/metrics-db
-  fi
   # mapserver bind-mounts ./mapfiles too; if it started first, Docker created the
   # directory as root, which the catalogue (gradle) could then not write its mapfiles into.
   mkdir -p /app/mapfiles
@@ -34,7 +30,7 @@ if [ "$(id -u)" = 0 ]; then
   exec su-exec gradle "$0" "$@"
 fi
 
-mkdir -p /app/static /app/mapfiles /app/metrics-db /app/dropbox /app/web/dist
+mkdir -p /app/static /app/mapfiles /app/dropbox /app/web/dist
 
 [ -L /app/static/img ]        || ln -sf /app/web/img /app/static/img
 # The build's output, laid out as it is served (dri-one #364). -n replaces a link left by an earlier

@@ -256,10 +256,13 @@ Enables SPARQL/RDF export endpoints; requires Fuseki (enabled with the `-f` flag
 ##### cache
 Enables EHCache-based response caching. Active by default in development.
 ##### metrics
-Creates the database for metric reporting.
-Currently it supports two databases:
-- SQLite (default; will be removed after PostgreSQL is thoroughly tested)
-- PostgreSQL (enabled by setting `metrics.database.engine=postgres`; requires the docker compose profile: run `docker compose --profile metrics up` for local dev).
+Records dataset views and downloads, and serves the metrics report, using the catalogue's PostgreSQL
+database (the `metrics` schema, created and migrated by Flyway on start-up). For local development, start
+the database with the `postgres` compose profile and add `metrics` to the active Spring profiles, for
+example in `override.env`:
+```
+docker compose --profile postgres up --build
+```
 
 ### Building the JavaScript and stylesheets
 Vite builds both (`web/vite.config.mjs`) into `dist/`, laid out as it is served under `/static`:
